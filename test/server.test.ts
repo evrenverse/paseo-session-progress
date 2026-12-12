@@ -1,0 +1,505 @@
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { access, mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { PluginServerContext } from "@getpaseo/plugin/server";
+import contribute from "../index.server.ts";
+import { ProgressBoard } from "../server/board.ts";
+import { INSTRUCTION } from "../server/instruction.ts";
+import type { BoardEvent } from "../shared/contracts.ts";
+import { parseBlocks } from "../shared/parse.ts";
+
+type Handler = (first: unknown, context: unknown) => unknown;
+
+const BLOCK = "Los geht's\n<!-- progress: Ziel\n[x] a\n[ ] b\n-->";
+const turn = (text: string, turnId = "t1") => ({ entries: [{ turnId, item: { type: "assistant_message", text } }] });
+const agent = { id: "a1", workspaceId: "w1", background: false };
+const completed = { agent, turnId: "t1", outcome: { kind: "completed" } };
+const ITEMS = [
+  { title: "a", state: "done", you: false },
+  { title: "b", state: "open", you: false },
+];
+const openRequest = (over: object = {}) => ({
+  agentId: "a1",
+  workspaceId: "w1",
+  provider: "claude",
+  purpose: "interactive",
+  background: false,
+  ...over,
+});
+// The subscription handler starts its work and returns; this lets that work run.
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+const exists = (file: string) => access(file).then(() => true, () => false);
+// Files are written in the background; wait until the check holds (or give up after a second).
+async function eventually(check: () => Promise<boolean>) {
+  for (let i = 0; i < 100 && !(await check()); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  return check();
+}
+function deferred() {
+  let resolve!: (value: any) => void;
+  const promise = new Promise<any>((done) => (resolve = done));
+  return { promise, resolve };
+}
+// updatedAt and seen.at are the wall clock; tests compare the rest.
+const shape = (event: BoardEvent) => ({
+  ...event,
+  list: event.list && { ...event.list, updatedAt: "T", seen: event.list.seen && { ...event.list.seen, at: "T" } },
+});
+const listed = (items: unknown[] = ITEMS, seen: unknown = null) => ({
+  agentId: "a1",
+  workspaceId: "w1",
+  list: { goal: "Ziel", items, updatedAt: "T", seen },
+});
+
+async function home(t: TestContext) {
+  const dir = await mkdtemp(path.join(tmpdir(), "session-progress-server-"));
+  const before = process.env.PASEO_HOME;
+  process.env.PASEO_HOME = dir;
+  t.after(() => {
+    if (before === undefined) delete process.env.PASEO_HOME;
+    else process.env.PASEO_HOME = before;
+  });
+  return dir;
+}
+
+function setup(t: TestContext) {
+  const log = t.mock.method(console, "log", () => {});
+  const error = t.mock.method(console, "error", () => {});
+  const hooks = new Map<string, Handler>();
+  const handlers = new Map<string, Handler>();
+  const cleanup = contribute({
+    addHook: (name: string, handler: Handler) => hooks.set(name, handler),
+    handle: (contract: { name: string }, handler: Handler) => handlers.set(contract.name, handler),
+  } as unknown as PluginServerContext);
+
+  const refetch = t.mock.fn(async (_options: unknown): Promise<unknown> => turn(BLOCK));
+  // Each live subscription: its handler and how often it was released.
+  const live: { handler: (update: unknown) => void; released: number }[] = [];
+  const timelineSubscribe = t.mock.fn((handler: (update: unknown) => void) => {
+    const entry = { handler, released: 0 };
+    live.push(entry);
+    return Object.assign(() => void entry.released++, { ready: Promise.resolve(), subscriptionId: "s" });
+  });
+  const ref = t.mock.fn((_agentId: string) => ({ timeline: { refetch, subscribe: timelineSubscribe } }));
+  const paseo = { agents: { ref } };
+
+  const hook = (name: string, payload: unknown) => hooks.get(name)!(payload, { paseo });
+  const open = (over?: object) => hook("agent.open.before", { request: openRequest(over) });
+  async function subscribe() {
+    const events: BoardEvent[] = [];
+    const controller = new AbortController();
+    const returned = handlers.get("session-progress.board")!(
+      {},
+      { paseo, signal: controller.signal, push: async (event: BoardEvent) => void events.push(event) },
+    );
+    await settle();
+    return { events, controller, returned };
+  }
+  const seen = (agentId: string) => handlers.get("session-progress.seen")!({ agentId }, { paseo });
+  const say = (index: number, text: string) =>
+    live[index]!.handler({ agentId: "a1", event: { type: "timeline", provider: "claude", turnId: "t1", item: { type: "assistant_message", text } } });
+  return { hooks, handlers, hook, open, subscribe, seen, refetch, ref, log, error, cleanup, live, say, timelineSubscribe };
+}
+
+test("the instruction's own format parses as one numbered block with every marker", () => {
+  const blocks = parseBlocks(INSTRUCTION);
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0]!.numbered, true);
+  assert.ok(blocks[0]!.goal);
+  assert.deepEqual(
+    blocks[0]!.items.map((item) => item.n),
+    [1, 2, 3, 4, 5, 6],
+  );
+  const states = blocks[0]!.items.map((item) => [item.state, item.you]);
+  assert.deepEqual(states, [
+    ["done", false],
+    ["running", false],
+    ["waiting", false],
+    ["open", false],
+    ["open", true],
+    ["dropped", false],
+  ]);
+});
+
+test("open.before leaves background agents and history opens alone", async (t) => {
+  await home(t);
+  const { open } = setup(t);
+  assert.equal(await open({ background: true }), undefined);
+  assert.equal(await open({ purpose: "history" }), undefined);
+});
+
+test("open.before appends the instruction and changes nothing else", async (t) => {
+  await home(t);
+  const { open } = setup(t);
+  assert.deepEqual(await open({ appendSystemPrompt: ["x"] }), openRequest({ appendSystemPrompt: ["x", INSTRUCTION] }));
+  assert.deepEqual(await open(), openRequest({ appendSystemPrompt: [INSTRUCTION] }));
+});
+
+test("turn.after publishes the parsed list and writes its file", async (t) => {
+  const dir = await home(t);
+  const { hook, subscribe, refetch, ref, error } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.after", completed);
+  assert.deepEqual(events.map(shape), [listed()]);
+  assert.deepEqual(ref.mock.calls[0]!.arguments, ["a1"]);
+  assert.deepEqual(refetch.mock.calls[0]!.arguments, [{ direction: "tail", limit: 1, wholeTurns: true }]);
+  assert.equal(await eventually(() => exists(path.join(dir, "plugin-data", "session-progress", "a1.json"))), true);
+  assert.equal(error.mock.callCount(), 0);
+});
+
+test("turn.after ignores background agents and agents without a workspace", async (t) => {
+  await home(t);
+  const { hook, subscribe, refetch } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.after", { ...completed, agent: { ...agent, background: true } });
+  await hook("agent.turn.after", { ...completed, agent: { ...agent, workspaceId: null } });
+  assert.equal(refetch.mock.callCount(), 0);
+  assert.deepEqual(events, []);
+});
+
+test("turn.after keeps a block from a failed turn", async (t) => {
+  await home(t);
+  const { hook, subscribe } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.after", { ...completed, outcome: { kind: "failed", error: { message: "boom" } } });
+  await hook("agent.turn.after", { ...completed, outcome: { kind: "canceled", reason: "stop" } });
+  assert.deepEqual(events.map(shape), [listed()]);
+});
+
+test("turn.after without a block keeps the list", async (t) => {
+  await home(t);
+  const { hook, subscribe, refetch } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.after", completed);
+  refetch.mock.mockImplementation(async () => turn("nur Text", "t2"));
+  await hook("agent.turn.after", { ...completed, turnId: "t2" });
+  await hook("agent.turn.after", { ...completed, turnId: null });
+  assert.deepEqual(events.map(shape), [listed()]);
+  assert.equal(refetch.mock.callCount(), 2);
+});
+
+test("turn.after reads only its own turn", async (t) => {
+  await home(t);
+  const { hook, subscribe, refetch } = setup(t);
+  const { events } = await subscribe();
+  refetch.mock.mockImplementation(async () => turn(BLOCK, "t0"));
+  await hook("agent.turn.after", completed);
+  assert.deepEqual(events, []);
+});
+
+test("turn.after drops a read overtaken by a newer turn", async (t) => {
+  await home(t);
+  const { hook, subscribe, refetch } = setup(t);
+  const { events } = await subscribe();
+  const read = deferred();
+  refetch.mock.mockImplementation(() => read.promise);
+  const after = hook("agent.turn.after", completed);
+  await settle();
+  await hook("agent.turn.before", { agent, turnId: "t2" });
+  read.resolve(turn(BLOCK));
+  await after;
+  assert.deepEqual(events, []);
+});
+
+test("turn.after logs and survives a failing refetch", async (t) => {
+  await home(t);
+  const { hook, subscribe, refetch, error } = setup(t);
+  const { events } = await subscribe();
+  refetch.mock.mockImplementation(async () => {
+    throw new Error("offline");
+  });
+  assert.equal(await hook("agent.turn.after", completed), undefined);
+  assert.deepEqual(events, []);
+  assert.equal(error.mock.callCount(), 1);
+});
+
+test("archive publishes list null and moves the file aside", async (t) => {
+  const dir = await home(t);
+  const data = path.join(dir, "plugin-data", "session-progress");
+  const { hook, subscribe } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.after", completed);
+  assert.equal(await eventually(() => exists(path.join(data, "a1.json"))), true);
+  await hook("agent.archive.after", { agent, archivedAt: "2026-12-10T12:00:00Z" });
+  assert.deepEqual(events.at(-1), { agentId: "a1", workspaceId: "w1", list: null });
+  assert.equal(await eventually(() => exists(path.join(data, "archived", "a1.json"))), true);
+  assert.equal(await exists(path.join(data, "a1.json")), false);
+});
+
+test("the next turn brings an archived list back before its first block", async (t) => {
+  const dir = await home(t);
+  const data = path.join(dir, "plugin-data", "session-progress");
+  const { hook, subscribe, refetch, say } = setup(t);
+  const { events } = await subscribe();
+  refetch.mock.mockImplementation(async () => turn("<!-- progress: Ziel\n1. [x] a\n2. [ ] b\n-->"));
+  await hook("agent.turn.after", completed);
+  await hook("agent.archive.after", { agent, archivedAt: "2026-12-10T12:00:00Z" });
+  await eventually(() => exists(path.join(data, "archived", "a1.json")));
+  await hook("agent.turn.before", { agent, turnId: "t2" });
+  say(0, "<!-- progress:\n2. [x]\n-->");
+  assert.equal(await eventually(async () => events.length === 4), true);
+  assert.deepEqual(
+    events.map((event) => event.list?.items.map((item) => [item.n, item.state])),
+    [[[1, "done"], [2, "open"]], undefined, [[1, "done"], [2, "open"]], [[1, "done"], [2, "done"]]],
+  );
+  assert.equal(await exists(path.join(data, "a1.json")), true);
+});
+
+test("an archive during the restore leaves the list archived", async (t) => {
+  const dir = await home(t);
+  const data = path.join(dir, "plugin-data", "session-progress");
+  const { hook, subscribe } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.after", completed);
+  await hook("agent.archive.after", { agent, archivedAt: "2026-12-10T12:00:00Z" });
+  await eventually(() => exists(path.join(data, "archived", "a1.json")));
+  const turnStart = hook("agent.turn.before", { agent, turnId: "t2" });
+  await hook("agent.archive.after", { agent, archivedAt: "2026-12-10T13:00:00Z" });
+  await turnStart;
+  assert.equal(await exists(path.join(data, "archived", "a1.json")), true);
+  assert.equal(await exists(path.join(data, "a1.json")), false);
+  assert.equal(events.length, 2);
+});
+
+test("an archive during the timeline read brings no list back", async (t) => {
+  await home(t);
+  const { hook, subscribe, refetch } = setup(t);
+  const { events } = await subscribe();
+  const read = deferred();
+  refetch.mock.mockImplementation(() => read.promise);
+  const after = hook("agent.turn.after", completed);
+  await settle();
+  await hook("agent.archive.after", { agent, archivedAt: "2026-12-10T12:00:00Z" });
+  read.resolve(turn(BLOCK));
+  await after;
+  assert.deepEqual(events, []);
+});
+
+test("seen stores the current items", async (t) => {
+  await home(t);
+  const { hook, subscribe, seen } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.after", completed);
+  assert.deepEqual(await seen("a1"), { ok: true });
+  const keys = [{ key: "a", state: "done" }, { key: "b", state: "open" }];
+  assert.deepEqual(events.map(shape), [listed(), listed(ITEMS, { at: "T", items: keys })]);
+});
+
+test("seen of an unknown agent answers ok and changes nothing", async (t) => {
+  await home(t);
+  const { subscribe, seen } = setup(t);
+  const { events } = await subscribe();
+  assert.deepEqual(await seen("nobody"), { ok: true });
+  assert.deepEqual(await seen("../x"), { ok: true });
+  assert.deepEqual(events, []);
+});
+
+test("a second contribute serves the stored list", async (t) => {
+  const dir = await home(t);
+  const first = setup(t);
+  await first.hook("agent.turn.after", completed);
+  await eventually(() => exists(path.join(dir, "plugin-data", "session-progress", "a1.json")));
+  const second = setup(t);
+  const { events } = await second.subscribe();
+  await eventually(async () => events.length > 0);
+  assert.deepEqual(events.map(shape), [listed()]);
+});
+
+test("a subscription stays open until its signal aborts", async (t) => {
+  await home(t);
+  const { hook, subscribe } = setup(t);
+  const { events, controller, returned } = await subscribe();
+  // A returned promise would close the subscription when it settles.
+  assert.equal(returned, undefined);
+  controller.abort();
+  await hook("agent.turn.after", completed);
+  assert.deepEqual(events, []);
+});
+
+test("turn.before subscribes and a closed block publishes before turn.after", async (t) => {
+  await home(t);
+  const { hook, subscribe, live, say, ref } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  assert.deepEqual(ref.mock.calls[0]!.arguments, ["a1"]);
+  say(0, "Los geht's\n<!-- progress: Ziel\n[x] a\n");
+  await settle();
+  assert.deepEqual(events, []);
+  say(0, "[ ] b\n-->");
+  // The live update waits for the lists on disk, which can take longer than one tick under load.
+  await eventually(async () => events.length > 0);
+  assert.deepEqual(events.map(shape), [listed()]);
+  assert.equal(live[0]!.released, 0);
+});
+
+test("a failing live board update is logged, not thrown", async (t) => {
+  await home(t);
+  const { hook, say, error } = setup(t);
+  t.mock.method(ProgressBoard.prototype, "apply", () => {
+    throw new Error("boom");
+  });
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  say(0, BLOCK);
+  assert.equal(await eventually(async () => error.mock.callCount() > 0), true);
+});
+
+test("the live path ignores other events and other items", async (t) => {
+  await home(t);
+  const { hook, subscribe, live } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  const handler = live[0]!.handler;
+  handler({ agentId: "a1", event: { type: "timeline", turnId: "t1", item: { type: "reasoning", text: BLOCK } } });
+  handler({ agentId: "a1", event: { type: "replacement", epoch: "e" } });
+  handler({ agentId: "a1", event: { type: "rewind", epoch: "e", seq: 2, retireFromSeq: 1 } });
+  handler({ agentId: "a1", event: { type: "turn_completed", turnId: "t1" } });
+  handler(undefined);
+  await settle();
+  assert.deepEqual(events, []);
+});
+
+test("turn.before leaves background agents and agents without a workspace unsubscribed", async (t) => {
+  await home(t);
+  const { hook, timelineSubscribe } = setup(t);
+  await hook("agent.turn.before", { agent: { ...agent, background: true }, turnId: "t1" });
+  await hook("agent.turn.before", { agent: { ...agent, workspaceId: null }, turnId: "t1" });
+  assert.equal(timelineSubscribe.mock.callCount(), 0);
+});
+
+test("turn.after and archive unsubscribe", async (t) => {
+  await home(t);
+  const { hook, subscribe, live, say } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  await hook("agent.turn.after", { ...completed, turnId: null });
+  assert.equal(live[0]!.released, 1);
+  await hook("agent.turn.before", { agent, turnId: "t2" });
+  await hook("agent.archive.after", { agent, archivedAt: "2026-12-10T12:00:00Z" });
+  assert.equal(live[1]!.released, 1);
+  // A late event after the release changes nothing.
+  say(1, BLOCK);
+  await settle();
+  assert.deepEqual(events, []);
+});
+
+test("a subscription released before it is ready logs nothing, a failing live one does", async (t) => {
+  await home(t);
+  const { hook, timelineSubscribe, error } = setup(t);
+  const rejects: ((error: Error) => void)[] = [];
+  timelineSubscribe.mock.mockImplementation((_handler: (update: unknown) => void) => {
+    const ready = new Promise<void>((_resolve, reject) => void rejects.push(reject));
+    const index = rejects.length - 1;
+    return Object.assign(() => void rejects[index]!(new Error("Subscription released")), { ready, subscriptionId: "s" });
+  });
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  await hook("agent.turn.after", { ...completed, turnId: null });
+  await settle();
+  assert.equal(error.mock.callCount(), 0);
+  await hook("agent.turn.before", { agent, turnId: "t2" });
+  rejects[1]!(new Error("boom"));
+  await settle();
+  assert.equal(error.mock.callCount(), 1);
+});
+
+test("a new turn releases the previous live subscription", async (t) => {
+  await home(t);
+  const { hook, live } = setup(t);
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  await hook("agent.turn.before", { agent, turnId: "t2" });
+  assert.deepEqual(live.map((entry) => entry.released), [1, 0]);
+});
+
+test("the plugin's cleanup releases every live subscription", async (t) => {
+  await home(t);
+  const { hook, live, cleanup } = setup(t);
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  await hook("agent.turn.before", { agent: { ...agent, id: "a2" }, turnId: "t1" });
+  cleanup();
+  assert.deepEqual(live.map((entry) => entry.released), [1, 1]);
+});
+
+test("a failing live subscribe is logged and the turn still ends with its list", async (t) => {
+  await home(t);
+  const { hook, subscribe, timelineSubscribe, error } = setup(t);
+  const { events } = await subscribe();
+  timelineSubscribe.mock.mockImplementation(() => {
+    throw new Error("offline");
+  });
+  assert.equal(await hook("agent.turn.before", { agent, turnId: "t1" }), undefined);
+  await hook("agent.turn.after", completed);
+  assert.deepEqual(events.map(shape), [listed()]);
+  assert.equal(error.mock.callCount(), 1);
+});
+
+test("a hook logs its own failure and returns nothing", async (t) => {
+  await home(t);
+  const { hook, error } = setup(t);
+  const names = ["agent.open.before", "agent.turn.before", "agent.turn.after", "agent.archive.after"];
+  for (const name of names) {
+    assert.equal(await hook(name, {}), undefined);
+    assert.equal(await hook(name, undefined), undefined);
+  }
+  assert.equal(error.mock.callCount(), names.length * 2);
+});
+
+const FIRST = "Los\n<!-- progress: Ziel\n1. [ ] a\n2. [ ] b\n-->";
+// The done time is the plugin's clock; the tests check it separately.
+const undated = <T,>(value: T): T => JSON.parse(JSON.stringify(value, (key, v) => (key === "doneAt" ? undefined : v)));
+const SECOND = "Weiter\n<!-- progress:\n1. [x] a\n-->";
+const NUMBERED_RESULT = [
+  { n: 1, title: "a", state: "done", you: false },
+  { n: 2, title: "b", state: "open", you: false },
+];
+
+test("turn.after applies every block of the turn in order", async (t) => {
+  await home(t);
+  const { hook, subscribe, refetch } = setup(t);
+  const { events } = await subscribe();
+  refetch.mock.mockImplementation(async () => turn(`${FIRST}\n${SECOND}`));
+  await hook("agent.turn.after", completed);
+  assert.deepEqual(events.map(shape).map(undated), [listed(NUMBERED_RESULT)]);
+  // Created and finished in one turn: item 1 got done in this list, so it has its time.
+  assert.equal(typeof events[0]!.list!.items[0]!.doneAt, "string");
+});
+
+test("live then turn end emits once", async (t) => {
+  await home(t);
+  const { hook, subscribe, refetch, say } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  say(0, FIRST);
+  await eventually(async () => events.length === 1);
+  say(0, SECOND);
+  await eventually(async () => events.length === 2);
+  refetch.mock.mockImplementation(async () => ({
+    entries: [
+      { turnId: "t1", item: { type: "assistant_message", text: FIRST } },
+      { turnId: "t1", item: { type: "assistant_message", text: SECOND } },
+    ],
+  }));
+  await hook("agent.turn.after", completed);
+  await settle();
+  assert.equal(events.length, 2);
+  assert.deepEqual(undated(shape(events[1]!)), listed(NUMBERED_RESULT));
+  assert.equal(typeof events[1]!.list!.items[0]!.doneAt, "string");
+});
+
+test("a legacy agent's full list still replaces", async (t) => {
+  await home(t);
+  const { hook, subscribe, refetch } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.after", completed);
+  refetch.mock.mockImplementation(async () => turn("<!-- progress: Ziel\n[x] c\n-->", "t2"));
+  await hook("agent.turn.after", { ...completed, turnId: "t2" });
+  assert.deepEqual(events.map(shape), [listed(), listed([{ title: "c", state: "done", you: false }])]);
+});
+
+test("the instruction asks for the whole list in the first numbered block", () => {
+  assert.match(INSTRUCTION, /first numbered block lists every item, also when earlier blocks/);
+});
+
+test("the instruction names paseo's agent-message marker and holds no German", () => {
+  assert.match(INSTRUCTION, /<paseo-message kind="agent-message" \.\.\.\/>/);
+  assert.doesNotMatch(INSTRUCTION, /paseo-system|wartet/);
+});

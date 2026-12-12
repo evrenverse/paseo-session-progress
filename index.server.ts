@@ -1,0 +1,164 @@
+import { homedir } from "node:os";
+import path from "node:path";
+import type { PluginServerContext, PluginSubscriptionContext } from "@getpaseo/plugin/server";
+import { ProgressBoard } from "./server/board.ts";
+import { INSTRUCTION } from "./server/instruction.ts";
+import { TurnReader, turnText } from "./server/live.ts";
+import { ProgressStore } from "./server/store.ts";
+import { boardSub, seenRpc, type BoardEvent } from "./shared/contracts.ts";
+import { parseBlocks } from "./shared/parse.ts";
+
+// A hook never throws, so an agent always opens and runs as without the plugin.
+async function guard<T>(hook: string, body: () => T | Promise<T>): Promise<T | undefined> {
+  try {
+    return await body();
+  } catch (error) {
+    console.error(`${hook} failed`, error);
+  }
+}
+
+export default function contribute(server: PluginServerContext): () => void {
+  const home = process.env.PASEO_HOME?.trim() || path.join(homedir(), ".paseo");
+  const store = new ProgressStore(path.join(home, "plugin-data", "session-progress"));
+  const board = new ProgressBoard((agentId, entry) => {
+    const done = entry ? store.write(agentId, entry) : store.archive(agentId);
+    done.catch((error: unknown) => console.error(`saving ${agentId} failed`, error));
+  });
+  // Everything that touches the board waits for the lists on disk first.
+  const ready = store.load().then(
+    (entries) => board.load(entries),
+    (error: unknown) => console.error("loading lists failed", error),
+  );
+  // Per agent, the restore its last turn started; its blocks wait for it.
+  const restoring = new Map<string, Promise<void>>();
+  // Bumped when a turn starts or the agent is archived, so a read that was pending meanwhile is dropped.
+  const generations = new Map<string, number>();
+  const bump = (agentId: string) => generations.set(agentId, (generations.get(agentId) ?? 0) + 1);
+
+  server.addHook("agent.open.before", (payload) =>
+    guard("agent.open.before", () => {
+      const { request } = payload;
+      // A history open only reads the timeline, also of an archived agent.
+      if (request.background || request.purpose === "history") return;
+      return { ...request, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), INSTRUCTION] };
+    }),
+  );
+
+  // A running turn's live timeline subscription; the hook's paseo keeps it until turn.after (checked on 0.20.3).
+  const live = new Map<string, () => void>();
+  const stopLive = (agentId: string) => {
+    live.get(agentId)?.();
+    live.delete(agentId);
+  };
+
+  server.addHook("agent.turn.before", (payload, { paseo }) =>
+    guard("agent.turn.before", () => {
+      const { agent } = payload;
+      bump(agent.id);
+      stopLive(agent.id);
+      const { workspaceId } = agent;
+      if (agent.background || !workspaceId) return;
+      const generation = generations.get(agent.id);
+      // paseo unarchives an agent on its next prompt, so an archived list comes back before this turn's blocks.
+      const restored = ready
+        .then(async () => {
+          if (board.has(agent.id)) return;
+          const entry = await store.restore(agent.id);
+          if (!entry) return;
+          if (generations.get(agent.id) === generation) board.restore(agent.id, entry);
+          // Archived again meanwhile: the file goes back.
+          else await store.archive(agent.id);
+        })
+        .catch((error: unknown) => console.error(`restoring ${agent.id} failed`, error));
+      restoring.set(agent.id, restored);
+      const reader = new TurnReader();
+      // Replacement and rewind events are left to the read at turn end.
+      const subscription = paseo.agents.ref(agent.id).timeline.subscribe((update) => {
+        // Runs outside the hook's guard, so it guards itself.
+        try {
+          const event = update?.event;
+          if (event?.type !== "timeline" || event.item?.type !== "assistant_message") return;
+          const blocks = reader.feed(event.item.text);
+          if (!blocks.length) return;
+          restored
+            .then(() => {
+              if (generations.get(agent.id) !== generation) return;
+              const list = board.apply(agent.id, workspaceId, blocks, new Date());
+              console.log(`live ${agent.id} blocks=${blocks.length} items=${list?.items.length ?? 0}`);
+            })
+            .catch((error: unknown) => console.error(`live ${agent.id} failed`, error));
+        } catch (error) {
+          console.error(`live ${agent.id} failed`, error);
+        }
+      });
+      // A turn that ends before the subscription is up releases it, and `ready` rejects; the turn-end read covers it.
+      subscription.ready.catch((error: unknown) => {
+        if (live.get(agent.id) === subscription) console.error(`live ${agent.id} failed`, error);
+      });
+      live.set(agent.id, subscription);
+    }),
+  );
+
+  // Failed and canceled turns count too: a block was the agent's state when it wrote it.
+  server.addHook("agent.turn.after", (payload, { paseo }) =>
+    guard("agent.turn.after", async () => {
+      const { agent, turnId } = payload;
+      stopLive(agent.id);
+      if (agent.background || !agent.workspaceId || turnId === null) return;
+      const generation = generations.get(agent.id);
+      await (restoring.get(agent.id) ?? ready);
+      const { entries } = await paseo.agents
+        .ref(agent.id)
+        .timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true });
+      if (generations.get(agent.id) !== generation) return;
+      // Every block of the turn, in order: a turn may hold several partial blocks.
+      const blocks = parseBlocks(turnText(entries, turnId));
+      if (!blocks.length) return;
+      const list = board.apply(agent.id, agent.workspaceId, blocks, new Date());
+      console.log(`turn ${agent.id} blocks=${blocks.length} items=${list?.items.length ?? 0}`);
+    }),
+  );
+
+  server.addHook("agent.archive.after", (payload) =>
+    guard("agent.archive.after", async () => {
+      const { id } = payload.agent;
+      bump(id);
+      stopLive(id);
+      // A restore the last turn started settles first; it sees the bump and puts the file back.
+      const pending = restoring.get(id) ?? ready;
+      await pending;
+      if (restoring.get(id) === pending) restoring.delete(id);
+      board.remove(id);
+    }),
+  );
+
+  async function stream({ push, signal }: PluginSubscriptionContext<BoardEvent>): Promise<void> {
+    await ready;
+    if (signal.aborted) return;
+    const send = async (event: BoardEvent) => {
+      try {
+        await push(event);
+      } catch (error) {
+        console.error("push failed", error);
+      }
+    };
+    // No await between snapshot and listener, so no change falls between them.
+    for (const event of board.snapshot()) void send(event);
+    signal.addEventListener("abort", board.onChange(send), { once: true });
+  }
+
+  // Returns nothing: a returned promise would close the subscription when it settles.
+  server.handle(boardSub, (_input, context) => {
+    void stream(context);
+  });
+
+  server.handle(seenRpc, async ({ agentId }) => {
+    await ready;
+    board.markSeen(agentId, new Date());
+    return { ok: true as const };
+  });
+
+  return () => {
+    for (const agentId of [...live.keys()]) stopLive(agentId);
+  };
+}
