@@ -94,14 +94,8 @@ test("recentFirst puts the last done item on top, same or unknown times by numbe
   assert.deepEqual(numbers(recentFirst(done)), [3, 5, 2, 4, 1]);
 });
 
-test("visibleDone shows up to five done items in full", () => {
-  assert.deepEqual(numbers(visibleDone(doneItems(5), new Set(), false)), [1, 2, 3, 4, 5]);
-});
-
-test("visibleDone over five shows only the ones done since, at most five, in list order", () => {
-  const since = new Set(["#7", "#2", "#3", "#4", "#5", "#6"]);
-  assert.deepEqual(numbers(visibleDone(doneItems(8), since, false)), [2, 3, 4, 5, 6]);
-  assert.deepEqual(numbers(visibleDone(doneItems(8), new Set(), false)), []);
+test("visibleDone on wide layouts shows every done item in list order", () => {
+  assert.deepEqual(numbers(visibleDone(doneItems(8), new Set(["#7"]), false)), [1, 2, 3, 4, 5, 6, 7, 8]);
 });
 
 test("visibleDone on compact layouts shows three, done since first", () => {

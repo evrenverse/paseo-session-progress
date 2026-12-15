@@ -121,7 +121,7 @@ export function createOverview(board: ClientBoard): ComponentType<OverviewProps>
   return function Overview({ agentId, theme, layout }: OverviewProps) {
     useBoard(board);
     const markSeen = useRpc(seenRpc);
-    const [showDropped, setShowDropped] = useState(false);
+    const [showDropped, setShowDropped] = useState(!layout.compact);
     const [allOpen, setAllOpen] = useState(false);
     const [allDone, setAllDone] = useState(false);
     const list = board.get(agentId);

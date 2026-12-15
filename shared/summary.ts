@@ -7,7 +7,6 @@ export type Delta = { at: string; done: string[]; added: string[]; dropped: stri
 
 // On compact layouts "Offen" and "Erledigt" show this many items before a "more" row.
 export const COMPACT_LIMIT = 3;
-const DONE_LIMIT = 5;
 
 export function counts(items: readonly ProgressItem[]): Counts {
   const c: Counts = { done: 0, running: 0, waiting: 0, open: 0, dropped: 0, total: 0 };
@@ -56,12 +55,11 @@ export function recentFirst(done: readonly ProgressItem[]): ProgressItem[] {
   return [...done].reverse().sort((a, b) => time(b) - time(a));
 }
 
-// The collapsed "Erledigt" group: up to five done items show in full; with more, only the ones done since `seen`
-// (at most five). Compact layouts show three, done-since items first.
+// The "Erledigt" group: wide layouts show every done item; compact layouts show three, done-since items first.
 export function visibleDone(done: readonly ProgressItem[], since: ReadonlySet<string>, compact: boolean): ProgressItem[] {
   const isSince = (item: ProgressItem) => since.has(itemKey(item));
   if (compact) return [...done.filter(isSince), ...done.filter((item) => !isSince(item))].slice(0, COMPACT_LIMIT);
-  return done.length <= DONE_LIMIT ? [...done] : done.filter(isSince).slice(0, DONE_LIMIT);
+  return [...done];
 }
 
 export function deltaLine(d: Delta, time: string): string {
