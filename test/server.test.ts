@@ -495,11 +495,17 @@ test("a legacy agent's full list still replaces", async (t) => {
   assert.deepEqual(events.map(shape), [listed(), listed([{ title: "c", state: "done", you: false }])]);
 });
 
-test("the instruction asks for the whole list in the first numbered block", () => {
-  assert.match(INSTRUCTION, /first numbered block lists every item, also when earlier blocks/);
+// Agents forget to close an item they moved past; a block that may leave out lines hid that as "unchanged".
+test("every block is the whole list", () => {
+  assert.match(INSTRUCTION, /Every block lists every item with its state now, done and dropped ones included/);
+  assert.doesNotMatch(INSTRUCTION, /you leave out|only the changed/);
 });
 
 test("the instruction names paseo's agent-message marker and holds no German", () => {
   assert.match(INSTRUCTION, /<paseo-message kind="agent-message" \.\.\.\/>/);
   assert.doesNotMatch(INSTRUCTION, /paseo-system|wartet/);
+});
+
+test("the instruction keeps the list for autonomous tasks from other agents", () => {
+  assert.match(INSTRUCTION, /task came from another agent[^\n]*not a check-in/);
 });
