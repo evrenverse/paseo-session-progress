@@ -49,6 +49,13 @@ export function delta(items: readonly ProgressItem[], seen: Seen | null): Delta 
   return d.done.length || d.added.length || d.dropped.length ? d : null;
 }
 
+// "Erledigt" lists the last done item first. Items done at the same time, or at an unknown time (earlier work listed
+// late), follow by number from the highest; unknown times go last.
+export function recentFirst(done: readonly ProgressItem[]): ProgressItem[] {
+  const time = (item: ProgressItem) => (item.doneAt ? Date.parse(item.doneAt) : 0);
+  return [...done].reverse().sort((a, b) => time(b) - time(a));
+}
+
 // The collapsed "Erledigt" group: up to five done items show in full; with more, only the ones done since `seen`
 // (at most five). Compact layouts show three, done-since items first.
 export function visibleDone(done: readonly ProgressItem[], since: ReadonlySet<string>, compact: boolean): ProgressItem[] {

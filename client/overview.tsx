@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 
 import { Pressable, Text, View } from "react-native";
 import { seenRpc, type ProgressItem, type ProgressState, type Seen } from "../shared/contracts.ts";
 import { itemKey } from "../shared/parse.ts";
-import { COMPACT_LIMIT, countParts, counts, delta, deltaLine, doneLabel, visibleDone } from "../shared/summary.ts";
+import { COMPACT_LIMIT, countParts, counts, delta, deltaLine, doneLabel, recentFirst, visibleDone } from "../shared/summary.ts";
 import { Spinner } from "./icons.tsx";
 import { useBoard, type ClientBoard } from "./store.ts";
 import { faint } from "./tint.ts";
@@ -161,7 +161,7 @@ export function createOverview(board: ClientBoard): ComponentType<OverviewProps>
     const waiting = of("waiting");
     const running = of("running");
     const open = of("open");
-    const done = of("done");
+    const done = recentFirst(of("done"));
     const dropped = of("dropped");
     const restOpen = open.length - cut(open, allOpen).length;
     const shownDone = allDone ? done : visibleDone(done, doneSince, layout.compact);

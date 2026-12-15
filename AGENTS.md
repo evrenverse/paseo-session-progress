@@ -36,7 +36,7 @@ When that commit reaches `main`, CI tags it `v<version>` and creates the GitHub 
 | `paseo-plugin.json`, `package.json`, `tsconfig.json` | manifest and tooling |
 | `shared/contracts.ts` | zod schemas, types, the board subscription and the seen RPC |
 | `shared/parse.ts` | the progress block parser |
-| `shared/summary.ts` | counts, pill look and title, delta since last seen, counts row, clock |
+| `shared/summary.ts` | counts, pill look and title, delta since last seen, counts row, clock, done order |
 | `server/instruction.ts` | the instruction appended to every agent |
 | `server/store.ts` | one JSON file per agent under `$PASEO_HOME/plugin-data/session-progress/`, `archived/` for archived agents, 90-day prune |
 | `server/merge.ts` | merging a numbered block into the stored list by number; a restarted list replaces it |

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ProgressItem, ProgressState } from "../shared/contracts.ts";
-import { clock, doneLabel, countParts, counts, delta, deltaLine, look, pillTitle, visibleDone, type Counts } from "../shared/summary.ts";
+import { clock, doneLabel, countParts, counts, delta, deltaLine, look, pillTitle, recentFirst, visibleDone, type Counts } from "../shared/summary.ts";
 
 const ITEMS: ProgressItem[] = [
   { title: "Schema designed", detail: "3 drafts", state: "done", you: false },
@@ -87,6 +87,12 @@ test("delta treats a renamed numbered item as the same item", () => {
 const doneItems = (count: number): ProgressItem[] =>
   Array.from({ length: count }, (_, i) => ({ n: i + 1, title: `d${i + 1}`, state: "done", you: false }));
 const numbers = (items: ProgressItem[]) => items.map((item) => item.n);
+
+test("recentFirst puts the last done item on top, same or unknown times by number from the highest, unknown last", () => {
+  const at = (n: number, doneAt?: string): ProgressItem => ({ ...doneItems(n)[n - 1]!, ...(doneAt ? { doneAt } : {}) });
+  const done = [at(1), at(2, "2026-12-15T09:00:00.000Z"), at(3, "2026-12-15T11:00:00.000Z"), at(4), at(5, "2026-12-15T09:00:00.000Z")];
+  assert.deepEqual(numbers(recentFirst(done)), [3, 5, 2, 4, 1]);
+});
 
 test("visibleDone shows up to five done items in full", () => {
   assert.deepEqual(numbers(visibleDone(doneItems(5), new Set(), false)), [1, 2, 3, 4, 5]);
