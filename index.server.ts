@@ -1,10 +1,11 @@
 import { homedir } from "node:os";
 import path from "node:path";
-import type { PluginServerContext, PluginSubscriptionContext } from "@getpaseo/plugin/server";
+import { defineAgentTool, type PluginServerContext, type PluginSubscriptionContext } from "@getpaseo/plugin/server";
 import { ProgressBoard } from "./server/board.ts";
 import { INSTRUCTION } from "./server/instruction.ts";
 import { TurnReader, turnText } from "./server/live.ts";
 import { ProgressStore } from "./server/store.ts";
+import { TOOL_DESCRIPTION, TOOL_NAME, TOOL_TITLE, toBlock, toolInput } from "./server/tool.ts";
 import { boardSub, seenRpc, type BoardEvent } from "./shared/contracts.ts";
 import { parseBlocks } from "./shared/parse.ts";
 
@@ -34,13 +35,47 @@ export default function contribute(server: PluginServerContext): () => void {
   // Bumped when a turn starts or the agent is archived, so a read that was pending meanwhile is dropped.
   const generations = new Map<string, number>();
   const bump = (agentId: string) => generations.set(agentId, (generations.get(agentId) ?? 0) + 1);
+  // Per agent, the generation in which it called the progress tool. Text blocks of that turn are ignored: one
+  // replayed at the turn end would undo the tool's newer state.
+  const toolTurns = new Map<string, number | undefined>();
+  const usedTool = (agentId: string, generation: number | undefined) =>
+    toolTurns.has(agentId) && toolTurns.get(agentId) === generation;
+
+  const tool = defineAgentTool({
+    name: TOOL_NAME,
+    title: TOOL_TITLE,
+    description: TOOL_DESCRIPTION,
+    input: toolInput,
+    async execute(input, { agent }) {
+      // paseo parses the input before it calls; an older daemon may not.
+      const parsed = toolInput.safeParse(input);
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0]!;
+        return { text: `${issue.path.join(".") || "input"}: ${issue.message}`, isError: true };
+      }
+      const { workspaceId } = agent;
+      if (agent.background || !workspaceId) return { text: "Not recorded: this agent has no workspace.", isError: true };
+      const generation = generations.get(agent.id);
+      // An archived list comes back before the call applies, as for live blocks.
+      await (restoring.get(agent.id) ?? ready);
+      if (generations.get(agent.id) !== generation) return { text: "Not recorded: the agent was archived.", isError: true };
+      toolTurns.set(agent.id, generation);
+      const list = board.apply(agent.id, workspaceId, [toBlock(parsed.data)], new Date());
+      console.log(`tool ${agent.id} items=${list?.items.length ?? 0}`);
+      return { text: "Recorded." };
+    },
+  });
 
   server.addHook("agent.open.before", (payload) =>
     guard("agent.open.before", () => {
       const { request } = payload;
       // A history open only reads the timeline, also of an archived agent.
       if (request.background || request.purpose === "history") return;
-      return { ...request, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), INSTRUCTION] };
+      return {
+        ...request,
+        tools: [...request.tools, tool],
+        appendSystemPrompt: [...(request.appendSystemPrompt ?? []), INSTRUCTION],
+      };
     }),
   );
 
@@ -82,7 +117,7 @@ export default function contribute(server: PluginServerContext): () => void {
           if (!blocks.length) return;
           restored
             .then(() => {
-              if (generations.get(agent.id) !== generation) return;
+              if (generations.get(agent.id) !== generation || usedTool(agent.id, generation)) return;
               const list = board.apply(agent.id, workspaceId, blocks, new Date());
               console.log(`live ${agent.id} blocks=${blocks.length} items=${list?.items.length ?? 0}`);
             })
@@ -107,6 +142,7 @@ export default function contribute(server: PluginServerContext): () => void {
       if (agent.background || !agent.workspaceId || turnId === null) return;
       const generation = generations.get(agent.id);
       await (restoring.get(agent.id) ?? ready);
+      if (usedTool(agent.id, generation)) return;
       const { entries } = await paseo.agents
         .ref(agent.id)
         .timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true });

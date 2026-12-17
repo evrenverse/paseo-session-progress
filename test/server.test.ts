@@ -16,6 +16,14 @@ const BLOCK = "Los geht's\n<!-- progress: Ziel\n[x] a\n[ ] b\n-->";
 const turn = (text: string, turnId = "t1") => ({ entries: [{ turnId, item: { type: "assistant_message", text } }] });
 const agent = { id: "a1", workspaceId: "w1", background: false };
 const completed = { agent, turnId: "t1", outcome: { kind: "completed" } };
+const VALID = {
+  goal: "Ziel",
+  items: [
+    { n: 1, title: "a", state: "done" },
+    { n: 2, title: "b", state: "open" },
+  ],
+};
+type ToolResult = { text?: string; isError?: boolean };
 const ITEMS = [
   { title: "a", state: "done", you: false },
   { title: "b", state: "open", you: false },
@@ -26,6 +34,7 @@ const openRequest = (over: object = {}) => ({
   provider: "claude",
   purpose: "interactive",
   background: false,
+  tools: [],
   ...over,
 });
 // The subscription handler starts its work and returns; this lets that work run.
@@ -86,6 +95,11 @@ function setup(t: TestContext) {
 
   const hook = (name: string, payload: unknown) => hooks.get(name)!(payload, { paseo });
   const open = (over?: object) => hook("agent.open.before", { request: openRequest(over) });
+  // Calls the progress tool the open hook hands out, as paseo would.
+  async function call(input: unknown, who: object = agent): Promise<ToolResult> {
+    const request = (await open()) as { tools: { execute: (input: unknown, context: unknown) => unknown }[] };
+    return (await request.tools[0]!.execute(input, { agent: who, paseo, signal: new AbortController().signal })) as ToolResult;
+  }
   async function subscribe() {
     const events: BoardEvent[] = [];
     const controller = new AbortController();
@@ -99,7 +113,7 @@ function setup(t: TestContext) {
   const seen = (agentId: string) => handlers.get("session-progress.seen")!({ agentId }, { paseo });
   const say = (index: number, text: string) =>
     live[index]!.handler({ agentId: "a1", event: { type: "timeline", provider: "claude", turnId: "t1", item: { type: "assistant_message", text } } });
-  return { hooks, handlers, hook, open, subscribe, seen, refetch, ref, log, error, cleanup, live, say, timelineSubscribe };
+  return { hooks, handlers, hook, open, call, subscribe, seen, refetch, ref, log, error, cleanup, live, say, timelineSubscribe };
 }
 
 test("the instruction's own format parses as one numbered block with every marker", () => {
@@ -129,11 +143,89 @@ test("open.before leaves background agents and history opens alone", async (t) =
   assert.equal(await open({ purpose: "history" }), undefined);
 });
 
-test("open.before appends the instruction and changes nothing else", async (t) => {
+test("open.before adds the progress tool next to the instruction and changes nothing else", async (t) => {
   await home(t);
   const { open } = setup(t);
-  assert.deepEqual(await open({ appendSystemPrompt: ["x"] }), openRequest({ appendSystemPrompt: ["x", INSTRUCTION] }));
-  assert.deepEqual(await open(), openRequest({ appendSystemPrompt: [INSTRUCTION] }));
+  for (const [given, appended] of [[["x"], ["x", INSTRUCTION]], [undefined, [INSTRUCTION]]] as const) {
+    const result = (await open(given && { appendSystemPrompt: given })) as { tools: { name: string; title: string }[] };
+    const { tools, ...rest } = result;
+    assert.deepEqual(tools.map((tool) => [tool.name, tool.title]), [["progress", "Fortschritt"]]);
+    const { tools: _, ...expected } = openRequest({ appendSystemPrompt: appended });
+    assert.deepEqual(rest, expected);
+  }
+});
+
+test("a progress call updates the board at once", async (t) => {
+  await home(t);
+  const { hook, subscribe, call, log } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  assert.deepEqual(await call(VALID), { text: "Recorded." });
+  assert.deepEqual(
+    events.map((event) => event.list?.items.map((item) => [item.n, item.title, item.state])),
+    [[[1, "a", "done"], [2, "b", "open"]]],
+  );
+  assert.ok(log.mock.calls.some((entry) => String(entry.arguments[0]).startsWith("tool a1 items=2")));
+});
+
+test("after a progress call the turn's text blocks are ignored, live and at the turn end", async (t) => {
+  await home(t);
+  const { hook, subscribe, call, say, refetch } = setup(t);
+  const { events } = await subscribe();
+  const stale = "<!-- progress: Ziel\n1. [ ] a\n-->";
+  refetch.mock.mockImplementation(async () => turn(stale));
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  await call(VALID);
+  say(0, stale);
+  await settle();
+  await hook("agent.turn.after", completed);
+  assert.equal(events.length, 1);
+  assert.deepEqual(events[0]!.list!.items.map((item) => item.state), ["done", "open"]);
+});
+
+test("the next turn takes text blocks again", async (t) => {
+  await home(t);
+  const { hook, subscribe, call, refetch } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  await call(VALID);
+  await hook("agent.turn.after", completed);
+  refetch.mock.mockImplementation(async () => turn("<!-- progress: Ziel\n2. [x] b\n-->", "t2"));
+  await hook("agent.turn.before", { agent, turnId: "t2" });
+  await hook("agent.turn.after", { ...completed, turnId: "t2" });
+  assert.deepEqual(events.at(-1)!.list!.items.map((item) => item.state), ["done", "done"]);
+});
+
+test("a progress call waits for the restore its turn started", async (t) => {
+  const dir = await home(t);
+  const data = path.join(dir, "plugin-data", "session-progress");
+  const { hook, subscribe, refetch, call } = setup(t);
+  const { events } = await subscribe();
+  refetch.mock.mockImplementation(async () => turn("<!-- progress: Ziel\n1. [x] a\n2. [ ] b\n-->"));
+  await hook("agent.turn.after", completed);
+  await hook("agent.archive.after", { agent, archivedAt: "2026-12-10T12:00:00Z" });
+  await eventually(() => exists(path.join(data, "archived", "a1.json")));
+  await hook("agent.turn.before", { agent, turnId: "t2" });
+  await call({ goal: "Ziel", items: [{ n: 2, title: "b", state: "done" }] });
+  assert.deepEqual(
+    events.map((event) => event.list?.items.map((item) => [item.n, item.state])),
+    [[[1, "done"], [2, "open"]], undefined, [[1, "done"], [2, "open"]], [[1, "done"], [2, "done"]]],
+  );
+});
+
+test("a progress call without a workspace, from a background agent, or with bad input records nothing", async (t) => {
+  await home(t);
+  const { hook, subscribe, call } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  for (const who of [{ ...agent, workspaceId: null }, { ...agent, background: true }]) {
+    assert.equal((await call(VALID, who)).isError, true);
+  }
+  const bad = await call({ goal: "Ziel", items: [] });
+  assert.equal(bad.isError, true);
+  assert.match(bad.text!, /^items: /);
+  await settle();
+  assert.deepEqual(events, []);
 });
 
 test("turn.after publishes the parsed list and writes its file", async (t) => {
