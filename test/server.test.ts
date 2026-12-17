@@ -616,8 +616,8 @@ test("a legacy agent's full list still replaces", async (t) => {
 });
 
 // Agents forget to close an item they moved past; a block that may leave out lines hid that as "unchanged".
-test("every block is the whole list", () => {
-  assert.match(INSTRUCTION, /Every block lists every item with its state now, done and dropped ones included/);
+test("every call and every block is the whole list", () => {
+  assert.match(INSTRUCTION, /Every call and every block holds the whole list: every item with its state now, done and dropped/);
   assert.doesNotMatch(INSTRUCTION, /you leave out|only the changed/);
 });
 
@@ -630,9 +630,14 @@ test("the instruction keeps the list for autonomous tasks from other agents", ()
   assert.match(INSTRUCTION, /task came from another agent[^\n]*not a check-in/);
 });
 
-// Agents read "the message" as the turn's last one and often write no text between tool calls: 242 of 255 blocks
-// came at turn end, so a long turn showed nothing.
-test("the instruction asks for blocks between tool calls", () => {
-  assert.match(INSTRUCTION, /as visible text before your next tool call, even where you would otherwise write no text/);
-  assert.doesNotMatch(INSTRUCTION, /in the message where the change happens/);
+// Agents write text almost only at a turn's end, so a block came too late (242 of 255 blocks); tool calls happen
+// all through a turn.
+test("the instruction puts the progress tool first and the block second", () => {
+  assert.match(INSTRUCTION, /`progress` tool/);
+  assert.match(INSTRUCTION, /mcp__paseo__progress/);
+  assert.match(INSTRUCTION, /tool search/i);
+  assert.match(INSTRUCTION, /whenever an item changes state, also in the middle of a turn/);
+  assert.match(INSTRUCTION, /While nothing changes, do not call it/);
+  assert.match(INSTRUCTION, /Only if the `progress` tool is not available/);
+  assert.ok(INSTRUCTION.indexOf("mcp__paseo__progress") < INSTRUCTION.indexOf("<!-- progress"));
 });
