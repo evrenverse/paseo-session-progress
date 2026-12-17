@@ -59,9 +59,9 @@ paseo plugin remove session-progress
 
 Paseo runs plugins unsandboxed, so here is everything this one touches:
 
-- It appends an instruction of about 2,750 characters (roughly 700 tokens) to the system prompt of every agent
-  that is not a background agent (`server/instruction.ts`). Providers that ignore appended system prompts, such as
-  the ACP-based ones, never get it, so their agents show no pill.
+- It appends an instruction of about 2,800 characters (roughly 700 tokens) to the system prompt of every agent that
+  has a workspace and is not a background agent (`server/instruction.ts`). Providers that ignore appended system
+  prompts, such as the ACP-based ones, never get it, so their agents show no pill.
 - Installing, removing or updating the plugin changes that instruction. Paseo then reopens each idle session right
   before its next message, which restarts the provider session and misses the prompt cache once.
 - It gives the same agents a `progress` tool (`server/tool.ts`), served by paseo's MCP server. Each call shows as a
@@ -72,7 +72,8 @@ Paseo runs plugins unsandboxed, so here is everything this one touches:
 - It stores one JSON file per agent under `$PASEO_HOME/plugin-data/session-progress/` (default `~/.paseo`). When an
   agent is archived, its file moves to `archived/` there and comes back with the agent's next turn. Files unchanged
   for 90 days are deleted when the plugin starts.
-- Removing the plugin leaves that folder in place; delete it by hand if you want the lists gone.
+- Removing the plugin leaves that folder in place; delete it by hand if you want the lists gone. The approval it
+  added to agents stays in their settings and covers only a tool named `progress` on paseo's server.
 - It makes no network requests.
 
 ## Development
