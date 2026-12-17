@@ -155,6 +155,34 @@ test("open.before adds the progress tool next to the instruction and changes not
   }
 });
 
+const APPROVAL = { kind: "mcp", server: "paseo", tool: "progress" };
+const createRequest = (toolPolicy?: object) => ({
+  config: { provider: "claude", cwd: "/w", ...(toolPolicy ? { toolPolicy } : {}) },
+  env: { A: "1" },
+  metadata: {},
+  workspaceId: "w1",
+});
+
+test("create.before pre-approves the progress tool and keeps the policy's entries", async (t) => {
+  await home(t);
+  const { hook } = setup(t);
+  const other = { kind: "mcp", server: "other", tool: "x" };
+  const result = await hook("agent.create.before", { request: createRequest({ preapproved: [other] }) });
+  assert.deepEqual(result, {
+    ...createRequest(),
+    config: { ...createRequest().config, toolPolicy: { preapproved: [other, APPROVAL] } },
+  });
+});
+
+test("create.before adds the approval once", async (t) => {
+  await home(t);
+  const { hook } = setup(t);
+  const again = await hook("agent.create.before", { request: createRequest({ preapproved: [APPROVAL] }) });
+  assert.deepEqual((again as { config: { toolPolicy: unknown } }).config.toolPolicy, { preapproved: [APPROVAL] });
+  const fresh = await hook("agent.create.before", { request: createRequest() });
+  assert.deepEqual((fresh as { config: { toolPolicy: unknown } }).config.toolPolicy, { preapproved: [APPROVAL] });
+});
+
 test("a progress call updates the board at once", async (t) => {
   await home(t);
   const { hook, subscribe, call, log } = setup(t);

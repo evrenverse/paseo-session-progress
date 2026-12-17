@@ -5,7 +5,7 @@ import { ProgressBoard } from "./server/board.ts";
 import { INSTRUCTION } from "./server/instruction.ts";
 import { TurnReader, turnText } from "./server/live.ts";
 import { ProgressStore } from "./server/store.ts";
-import { TOOL_DESCRIPTION, TOOL_NAME, TOOL_TITLE, toBlock, toolInput } from "./server/tool.ts";
+import { TOOL_APPROVAL, TOOL_DESCRIPTION, TOOL_NAME, TOOL_TITLE, toBlock, toolInput } from "./server/tool.ts";
 import { boardSub, seenRpc, type BoardEvent } from "./shared/contracts.ts";
 import { parseBlocks } from "./shared/parse.ts";
 
@@ -76,6 +76,18 @@ export default function contribute(server: PluginServerContext): () => void {
         tools: [...request.tools, tool],
         appendSystemPrompt: [...(request.appendSystemPrompt ?? []), INSTRUCTION],
       };
+    }),
+  );
+
+  // The tool only writes this plugin's list; without the entry every call outside bypass mode waits for a person.
+  server.addHook("agent.create.before", (payload) =>
+    guard("agent.create.before", () => {
+      const { request } = payload;
+      const preapproved = request.config.toolPolicy?.preapproved ?? [];
+      const approved = preapproved.some((ref) => ref.server === TOOL_APPROVAL.server && ref.tool === TOOL_APPROVAL.tool);
+      if (approved) return request;
+      const toolPolicy = { ...request.config.toolPolicy, preapproved: [...preapproved, TOOL_APPROVAL] };
+      return { ...request, config: { ...request.config, toolPolicy } };
     }),
   );
 
