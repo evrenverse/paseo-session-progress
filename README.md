@@ -16,7 +16,7 @@ The UI is in German.
 paseo plugin add git:evrenverse/paseo-session-progress
 ```
 
-You need a Paseo daemon 0.20.3 or newer with plugins switched on; Paseo ships with them off:
+You need a Paseo daemon 0.21.1 or newer with plugins switched on; Paseo ships with them off:
 
 ```sh
 paseo daemon config set pluginsEnabled true

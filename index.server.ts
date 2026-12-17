@@ -84,7 +84,9 @@ export default function contribute(server: PluginServerContext): () => void {
     guard("agent.create.before", () => {
       const { request } = payload;
       const preapproved = request.config.toolPolicy?.preapproved ?? [];
-      const approved = preapproved.some((ref) => ref.server === TOOL_APPROVAL.server && ref.tool === TOOL_APPROVAL.tool);
+      const approved = preapproved.some(
+        (ref) => ref.kind === "mcp" && ref.server === TOOL_APPROVAL.server && ref.tool === TOOL_APPROVAL.tool,
+      );
       if (approved) return request;
       const toolPolicy = { ...request.config.toolPolicy, preapproved: [...preapproved, TOOL_APPROVAL] };
       return { ...request, config: { ...request.config, toolPolicy } };

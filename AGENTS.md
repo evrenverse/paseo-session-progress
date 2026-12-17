@@ -10,7 +10,7 @@ at the repository root (`paseo-plugin.json`, `index.server.ts`, `index.client.ts
 1. **GitHub only.** No `npm publish`, no paseo plugin registry. `package.json` keeps `"private": true`. Push only
    when the owner asks.
 2. **Build against the daemon that runs.** `@getpaseo/plugin` and `requirements.paseo` in `paseo-plugin.json` match
-   the oldest daemon the plugin supports (0.20.3), not the newest CLI. A plugin that asks for a newer version than
+   the oldest daemon the plugin supports (0.21.1), not the newest CLI. A plugin that asks for a newer version than
    the daemon is refused at install. Check with `paseo plugin install <path>`; the error names the daemon version.
 3. **Never restart the daemon from a script.** Load the plugin with `paseo plugin install <absolute path of this
    repository>`, pick up changes with `paseo plugin reload session-progress`, read its output with

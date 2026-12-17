@@ -3,6 +3,6 @@
   "name": "Session progress",
   "description": "A progress overview of every agent session, one click away.",
   "requirements": {
-    "paseo": ">=0.20.3"
+    "paseo": ">=0.21.1"
   }
 }

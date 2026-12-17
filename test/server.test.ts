@@ -166,11 +166,12 @@ const createRequest = (toolPolicy?: object) => ({
 test("create.before pre-approves the progress tool and keeps the policy's entries", async (t) => {
   await home(t);
   const { hook } = setup(t);
-  const other = { kind: "mcp", server: "other", tool: "x" };
-  const result = await hook("agent.create.before", { request: createRequest({ preapproved: [other] }) });
+  // Since 0.21, a policy may also name a built-in tool, which has no server.
+  const other = [{ kind: "mcp", server: "other", tool: "x" }, { kind: "tool", name: "Bash" }];
+  const result = await hook("agent.create.before", { request: createRequest({ preapproved: other }) });
   assert.deepEqual(result, {
     ...createRequest(),
-    config: { ...createRequest().config, toolPolicy: { preapproved: [other, APPROVAL] } },
+    config: { ...createRequest().config, toolPolicy: { preapproved: [...other, APPROVAL] } },
   });
 });
 
