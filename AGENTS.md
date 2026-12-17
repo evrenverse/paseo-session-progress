@@ -1,9 +1,9 @@
 # session-progress
 
-A paseo plugin: agents keep a progress list as a hidden block in their messages, and a pill above the composer opens
-a short overview of it (done, running, waits for you, open, dropped), with a shortcut. The sidebar's workspace rows
-get no badge (owner's decision, 2026-12-10). The plugin sits at the repository root (`paseo-plugin.json`,
-`index.server.ts`, `index.client.tsx`, `server/`, `client/`, `shared/`).
+A paseo plugin: agents keep a progress list through its `progress` tool (or, without agent tools, as a hidden block
+in their messages), and a pill above the composer opens a short overview of it (done, running, waits for you, open,
+dropped), with a shortcut. The sidebar's workspace rows get no badge (owner's decision, 2026-12-10). The plugin sits
+at the repository root (`paseo-plugin.json`, `index.server.ts`, `index.client.tsx`, `server/`, `client/`, `shared/`).
 
 ## Hard rules
 
@@ -15,8 +15,9 @@ get no badge (owner's decision, 2026-12-10). The plugin sits at the repository r
 3. **Never restart the daemon from a script.** Load the plugin with `paseo plugin install <absolute path of this
    repository>`, pick up changes with `paseo plugin reload session-progress`, read its output with
    `paseo plugin logs session-progress`.
-4. **Do not rely on paseo's MCP tools reaching agents.** With `daemon.mcp.injectIntoAgents` off, tools a plugin
-   registers in `agent.open.before` never reach an agent; the plugin uses the appended instruction instead.
+4. **Work with and without paseo's agent tools.** The `progress` tool reaches an agent only while the daemon's agent
+   tools are on (`daemon.tools.enabled`); otherwise the agent falls back to the hidden block. The plugin never
+   changes the daemon's config; it only pre-approves its own tool on new agents.
 5. Everything in this repository is in English. The UI strings are German, with no translations.
 6. **No private data** in tracked files or commits: no local paths, account details, session names or usage numbers.
 
@@ -38,11 +39,12 @@ When that commit reaches `main`, CI tags it `v<version>` and creates the GitHub 
 | `shared/parse.ts` | the progress block parser |
 | `shared/summary.ts` | counts, pill look and title, delta since last seen, counts row, clock, done order |
 | `server/instruction.ts` | the instruction appended to every agent |
+| `server/tool.ts` | the progress tool's input, description and conversion to a block |
 | `server/store.ts` | one JSON file per agent under `$PASEO_HOME/plugin-data/session-progress/`, `archived/` for archived agents, 90-day prune |
 | `server/merge.ts` | merging a numbered block into the stored list by number; a restarted list replaces it |
 | `server/board.ts` | lists in memory, change events, persistence calls |
 | `server/live.ts` | block detection while a turn streams, turn text at turn end |
-| `index.server.ts` | hooks, subscription, RPC, live timeline subscriptions |
+| `index.server.ts` | hooks, the progress tool and its approval, subscription, RPC, live timeline subscriptions |
 | `client/store.ts` | the client's external store of all lists |
 | `client/icons.tsx` | tinted icons and the spinner |
 | `client/tint.ts` | colour with alpha for tinted surfaces |

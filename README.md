@@ -2,7 +2,9 @@
 
 Answers "how far along is this agent?" with one click, for every [Paseo](https://paseo.sh) agent.
 
-Agents keep a progress list as a hidden block in their messages. A pill above the composer shows how much is done,
+Agents keep a progress list through a `progress` tool the plugin gives them, so the list follows their work while
+a turn runs. Where the tool does not reach an agent, the agent writes the list as a hidden block in its messages
+instead. A pill above the composer shows how much is done,
 and opens a short overview grouped by state: done, running, waits for you, open, and dropped (with the reason). A
 "since you last looked" line tells you what changed since you last opened it.
 
@@ -20,6 +22,21 @@ You need a Paseo daemon 0.20.3 or newer with plugins switched on; Paseo ships wi
 paseo daemon config set pluginsEnabled true
 ```
 
+For live updates, agents need paseo's agent tools. They are on in a default daemon. If you switched
+`daemon.mcp.injectIntoAgents` off, turn the tools back on, and switch paseo's own tool groups off if you want to keep
+them away from your agents:
+
+```sh
+paseo daemon config set daemon.tools.enabled true
+paseo daemon config set daemon.tools.groups.orchestration false   # likewise schedules, changeRequests, browser
+paseo daemon reload
+```
+
+Without agent tools the plugin works as before, from the hidden block, which agents tend to write only at the end of
+a turn. The plugin approves its tool on agents created after it was installed. Claude agents created before that ask
+before every call outside bypass mode; add `mcp__paseo__progress` to `permissions.allow` in your Claude Code settings
+to stop that.
+
 To stay on a release instead of `main`, add its tag, for example `--ref v0.1.0`. The
 [releases](https://github.com/evrenverse/paseo-session-progress/releases) list every version.
 
@@ -35,19 +52,23 @@ paseo plugin remove session-progress
 
 - Press the pill above an agent's composer, or `Mod+Shift+O`, to open the overview.
 - On compact layouts the overview opens as a bottom sheet.
-- Agents number their items and send only the lines that change. When an agent writes its list anew from item 1,
+- Agents number their items and send the whole list each time. When an agent writes its list anew from item 1,
   as agents do after their context was compacted, the new list replaces the old one.
 
 ## What it does on your machine
 
 Paseo runs plugins unsandboxed, so here is everything this one touches:
 
-- It appends an instruction of about 2,200 characters (roughly 550 tokens) to the system prompt of every agent
+- It appends an instruction of about 2,750 characters (roughly 700 tokens) to the system prompt of every agent
   that is not a background agent (`server/instruction.ts`). Providers that ignore appended system prompts, such as
   the ACP-based ones, never get it, so their agents show no pill.
 - Installing, removing or updating the plugin changes that instruction. Paseo then reopens each idle session right
   before its next message, which restarts the provider session and misses the prompt cache once.
-- It reads agent messages while a turn runs and when it ends, to find the progress block.
+- It gives the same agents a `progress` tool (`server/tool.ts`), served by paseo's MCP server. Each call shows as a
+  row titled "Fortschritt" in the agent's chat. On every new agent it adds that tool to the agent's pre-approved
+  tools, so calls do not wait for your approval; the tool only writes this plugin's list.
+- It reads agent messages while a turn runs and when it ends, to find the progress block. A turn in which the agent
+  called the tool ignores its blocks.
 - It stores one JSON file per agent under `$PASEO_HOME/plugin-data/session-progress/` (default `~/.paseo`). When an
   agent is archived, its file moves to `archived/` there and comes back with the agent's next turn. Files unchanged
   for 90 days are deleted when the plugin starts.
