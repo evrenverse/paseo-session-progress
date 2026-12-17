@@ -509,3 +509,10 @@ test("the instruction names paseo's agent-message marker and holds no German", (
 test("the instruction keeps the list for autonomous tasks from other agents", () => {
   assert.match(INSTRUCTION, /task came from another agent[^\n]*not a check-in/);
 });
+
+// Agents read "the message" as the turn's last one and often write no text between tool calls: 242 of 255 blocks
+// came at turn end, so a long turn showed nothing.
+test("the instruction asks for blocks between tool calls", () => {
+  assert.match(INSTRUCTION, /as visible text before your next tool call, even where you would otherwise write no text/);
+  assert.doesNotMatch(INSTRUCTION, /in the message where the change happens/);
+});

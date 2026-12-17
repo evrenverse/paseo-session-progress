@@ -18,9 +18,10 @@ export const INSTRUCTION = [
     "piece of work and stays the same; the current state goes into the detail. Every block lists every item with its " +
     "state now, done and dropped ones included: copy your last block and change what changed. If this session " +
     "already did work before your first block (for example because you get this instruction mid-session), start " +
-    "the list with what is already done, as a few done items. Write a block only when something changes, in the " +
-    "message where the change happens, also in the middle of a turn: when you start a longer piece of work, mark " +
-    "it [>] before you begin. Keep items coarse: group small steps into one item when you add it. Each title at " +
+    "the list with what is already done, as a few done items. Write a block whenever an item changes state, at " +
+    "once as visible text before your next tool call, even where you would otherwise write no text; your thinking " +
+    "does not count. So in a long turn the list follows the work instead of waiting for the turn to end. When you start a longer piece of work, mark it [>] " +
+    "before you begin. While nothing changes, write no block. Keep items coarse: group small steps into one item when you add it. Each title at " +
     "most about 50 characters and each detail at most about 60, in the user's language; no line may contain -->. " +
     "Use [?] only while you are blocked on the user, and @you for an open item the user will have to do later. " +
     'Both mean a human: when a message comes from another agent (it ends with <paseo-message kind="agent-message" ' +
