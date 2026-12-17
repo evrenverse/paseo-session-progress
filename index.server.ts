@@ -46,21 +46,19 @@ export default function contribute(server: PluginServerContext): () => void {
     title: TOOL_TITLE,
     description: TOOL_DESCRIPTION,
     input: toolInput,
+    // paseo parses the input before it calls and hands a parse error to the agent.
     async execute(input, { agent }) {
-      // paseo parses the input before it calls; an older daemon may not.
-      const parsed = toolInput.safeParse(input);
-      if (!parsed.success) {
-        const issue = parsed.error.issues[0]!;
-        return { text: `${issue.path.join(".") || "input"}: ${issue.message}`, isError: true };
-      }
       const { workspaceId } = agent;
       if (agent.background || !workspaceId) return { text: "Not recorded: this agent has no workspace.", isError: true };
       const generation = generations.get(agent.id);
       // An archived list comes back before the call applies, as for live blocks.
       await (restoring.get(agent.id) ?? ready);
-      if (generations.get(agent.id) !== generation) return { text: "Not recorded: the agent was archived.", isError: true };
+      if (generations.get(agent.id) !== generation) {
+        const text = "Not recorded: the agent was archived or a new turn began; call again with the list now.";
+        return { text, isError: true };
+      }
       toolTurns.set(agent.id, generation);
-      const list = board.apply(agent.id, workspaceId, [toBlock(parsed.data)], new Date());
+      const list = board.apply(agent.id, workspaceId, [toBlock(input)], new Date());
       console.log(`tool ${agent.id} items=${list?.items.length ?? 0}`);
       return { text: "Recorded." };
     },
@@ -69,8 +67,8 @@ export default function contribute(server: PluginServerContext): () => void {
   server.addHook("agent.open.before", (payload) =>
     guard("agent.open.before", () => {
       const { request } = payload;
-      // A history open only reads the timeline, also of an archived agent.
-      if (request.background || request.purpose === "history") return;
+      // A history open only reads the timeline, also of an archived agent. Without a workspace no list is kept.
+      if (request.background || request.purpose === "history" || !request.workspaceId) return;
       return {
         ...request,
         tools: [...request.tools, tool],

@@ -95,10 +95,21 @@ function setup(t: TestContext) {
 
   const hook = (name: string, payload: unknown) => hooks.get(name)!(payload, { paseo });
   const open = (over?: object) => hook("agent.open.before", { request: openRequest(over) });
-  // Calls the progress tool the open hook hands out, as paseo would.
+  // Calls the progress tool the open hook hands out, as paseo would: it parses the input first and hands a parse
+  // error's message back to the agent.
   async function call(input: unknown, who: object = agent): Promise<ToolResult> {
-    const request = (await open()) as { tools: { execute: (input: unknown, context: unknown) => unknown }[] };
-    return (await request.tools[0]!.execute(input, { agent: who, paseo, signal: new AbortController().signal })) as ToolResult;
+    type Tool = {
+      input: { parseAsync: (input: unknown) => Promise<unknown> };
+      execute: (input: unknown, context: unknown) => unknown;
+    };
+    const [tool] = ((await open()) as { tools: Tool[] }).tools;
+    let parsed: unknown;
+    try {
+      parsed = await tool!.input.parseAsync(input);
+    } catch (error) {
+      return { isError: true, text: (error as Error).message };
+    }
+    return (await tool!.execute(parsed, { agent: who, paseo, signal: new AbortController().signal })) as ToolResult;
   }
   async function subscribe() {
     const events: BoardEvent[] = [];
@@ -141,6 +152,13 @@ test("open.before leaves background agents and history opens alone", async (t) =
   const { open } = setup(t);
   assert.equal(await open({ background: true }), undefined);
   assert.equal(await open({ purpose: "history" }), undefined);
+});
+
+// Such an agent can keep no list: every progress call would fail, and its blocks are dropped.
+test("open.before leaves agents without a workspace alone", async (t) => {
+  await home(t);
+  const { open } = setup(t);
+  assert.equal(await open({ workspaceId: null }), undefined);
 });
 
 test("open.before adds the progress tool next to the instruction and changes nothing else", async (t) => {
@@ -250,9 +268,9 @@ test("a progress call without a workspace, from a background agent, or with bad 
   for (const who of [{ ...agent, workspaceId: null }, { ...agent, background: true }]) {
     assert.equal((await call(VALID, who)).isError, true);
   }
-  const bad = await call({ goal: "Ziel", items: [] });
+  const bad = await call({ goal: "Ziel", items: [{ n: 1, title: "a", state: "open" }, { n: 1, title: "b", state: "done" }] });
   assert.equal(bad.isError, true);
-  assert.match(bad.text!, /^items: /);
+  assert.match(bad.text!, /Item number 1 is used twice/);
   await settle();
   assert.deepEqual(events, []);
 });
