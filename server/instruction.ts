@@ -3,7 +3,8 @@ import { TOOL_NAME } from "./tool.ts";
 // The format lines double as the parser's own check (test/server.test.ts), so keep one numbered line per marker.
 export const INSTRUCTION = [
   `When the work in this session has three or more steps, keep a progress list for the user with the \`${TOOL_NAME}\` ` +
-    `tool (Claude sees it as \`mcp__paseo__${TOOL_NAME}\`; you may have to load it through tool search first). ` +
+    `tool (Claude sees it as \`mcp__paseo__${TOOL_NAME}\`; you may have to load it through tool search first, then ` +
+    "call it by the name the loaded tool shows). " +
     "This holds also when your task came from another agent and you work on it autonomously: the list is not a " +
     "check-in or a status message, and a rule that leaves out other lines for agent messages does not cover it.",
   "Call it with the whole list as soon as you know the steps, and again right away whenever an item changes state, " +

@@ -636,6 +636,8 @@ test("the instruction puts the progress tool first and the block second", () => 
   assert.match(INSTRUCTION, /`progress` tool/);
   assert.match(INSTRUCTION, /mcp__paseo__progress/);
   assert.match(INSTRUCTION, /tool search/i);
+  // Some hosts prefix the name, so the name in the deferred list is not the one to call.
+  assert.match(INSTRUCTION, /call it by the name the loaded tool shows/);
   assert.match(INSTRUCTION, /whenever an item changes state, also in the middle of a turn/);
   assert.match(INSTRUCTION, /While nothing changes, do not call it/);
   assert.match(INSTRUCTION, /Only if the `progress` tool is not available/);
