@@ -32,8 +32,12 @@ paseo daemon config set daemon.tools.groups.orchestration false   # likewise sch
 paseo daemon reload
 ```
 
-Without agent tools the plugin works as before, from the hidden block, which agents tend to write only at the end of
-a turn. The plugin approves its tool on agents created after it was installed. Claude agents created before that ask
+Without agent tools the plugin works from the hidden block, which agents tend to write only at the end of a turn. An
+agent is told which of the two to use when paseo opens its session, so after you switch agent tools on or off, run
+`paseo agent reload <id>` for a session that is already open. An agent whose own configuration has an MCP server named
+`paseo` does not get the tool and keeps no list.
+
+The plugin approves its tool on agents created after it was installed. Claude agents created before that ask
 before every call outside bypass mode; add `mcp__paseo__progress` to `permissions.allow` in your Claude Code settings
 to stop that.
 
@@ -62,9 +66,11 @@ paseo plugin remove session-progress
 
 Paseo runs plugins unsandboxed, so here is everything this one touches:
 
-- It appends an instruction of about 2,800 characters (roughly 700 tokens) to the system prompt of every agent that
-  has a workspace and is not a background agent (`server/instruction.ts`). Providers that ignore appended system
-  prompts, such as the ACP-based ones, never get it, so their agents show no pill.
+- It appends an instruction to the system prompt of every agent that has a workspace and is not a background agent
+  (`server/instruction.ts`). Agents that paseo's agent tools reach get the version for the tool, about 2,100
+  characters (roughly 500 tokens); the others get the version for the hidden block, about 2,500 characters (roughly
+  600 tokens). Providers that ignore appended system prompts, such as the ACP-based ones, never get it, so their
+  agents show no pill.
 - Installing, removing or updating the plugin changes that instruction. Paseo then reopens each idle session right
   before its next message, which restarts the provider session and misses the prompt cache once.
 - It gives the same agents a `progress` tool (`server/tool.ts`), served by paseo's MCP server. Each call shows as a

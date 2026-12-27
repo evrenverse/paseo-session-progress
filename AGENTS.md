@@ -16,8 +16,8 @@ at the repository root (`paseo-plugin.json`, `index.server.ts`, `index.client.ts
    repository>`, pick up changes with `paseo plugin reload session-progress`, read its output with
    `paseo plugin logs session-progress`.
 4. **Work with and without paseo's agent tools.** The `progress` tool reaches an agent only while the daemon's agent
-   tools are on (`daemon.tools.enabled`); otherwise the agent falls back to the hidden block. The plugin never
-   changes the daemon's config; it only pre-approves its own tool on new agents.
+   tools are on (`daemon.tools.enabled`); otherwise the agent gets the instruction for the hidden block. The plugin
+   never changes the daemon's config; it only pre-approves its own tool on new agents.
 5. Everything in this repository is in English. The UI strings are German, with no translations.
 6. **No private data** in tracked files or commits: no local paths, account details, session names or usage numbers.
 
@@ -38,7 +38,7 @@ When that commit reaches `main`, CI tags it `v<version>` and creates the GitHub 
 | `shared/contracts.ts` | zod schemas, types, the board subscription and the seen RPC |
 | `shared/parse.ts` | the progress block parser |
 | `shared/summary.ts` | counts, pill look and title, delta since last seen, counts row, clock, done order |
-| `server/instruction.ts` | the instruction appended to every agent |
+| `server/instruction.ts` | the two instructions, for the tool and for the hidden block; every agent that has a workspace and is not a background agent gets one |
 | `server/tool.ts` | the progress tool's input, description, conversion to a block and answers |
 | `server/store.ts` | one JSON file per agent under `$PASEO_HOME/plugin-data/session-progress/`, `archived/` for archived agents, 90-day prune |
 | `server/merge.ts` | merging a numbered block into the stored list by number; a restarted list replaces it |

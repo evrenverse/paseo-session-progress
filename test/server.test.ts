@@ -6,7 +6,7 @@ import path from "node:path";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import contribute from "../index.server.ts";
 import { ProgressBoard } from "../server/board.ts";
-import { INSTRUCTION } from "../server/instruction.ts";
+import { BLOCK_INSTRUCTION, TOOL_INSTRUCTION } from "../server/instruction.ts";
 import type { BoardEvent } from "../shared/contracts.ts";
 import { parseBlocks } from "../shared/parse.ts";
 
@@ -34,6 +34,7 @@ const openRequest = (over: object = {}) => ({
   provider: "claude",
   purpose: "interactive",
   background: false,
+  capabilities: { tools: true, disabledTools: [], appendSystemPrompt: true, mcpServers: true },
   tools: [],
   ...over,
 });
@@ -127,8 +128,8 @@ function setup(t: TestContext) {
   return { hooks, handlers, hook, open, call, subscribe, seen, refetch, ref, log, error, cleanup, live, say, timelineSubscribe };
 }
 
-test("the instruction's own format parses as one numbered block with every marker", () => {
-  const blocks = parseBlocks(INSTRUCTION);
+test("the block instruction's own format parses as one numbered block with every marker", () => {
+  const blocks = parseBlocks(BLOCK_INSTRUCTION);
   assert.equal(blocks.length, 1);
   assert.equal(blocks[0]!.numbered, true);
   assert.ok(blocks[0]!.goal);
@@ -164,13 +165,34 @@ test("open.before leaves agents without a workspace alone", async (t) => {
 test("open.before adds the progress tool next to the instruction and changes nothing else", async (t) => {
   await home(t);
   const { open } = setup(t);
-  for (const [given, appended] of [[["x"], ["x", INSTRUCTION]], [undefined, [INSTRUCTION]]] as const) {
+  for (const [given, appended] of [[["x"], ["x", TOOL_INSTRUCTION]], [undefined, [TOOL_INSTRUCTION]]] as const) {
     const result = (await open(given && { appendSystemPrompt: given })) as { tools: { name: string; title: string }[] };
     const { tools, ...rest } = result;
     assert.deepEqual(tools.map((tool) => [tool.name, tool.title]), [["progress", "Fortschritt"]]);
     const { tools: _, ...expected } = openRequest({ appendSystemPrompt: appended });
     assert.deepEqual(rest, expected);
   }
+});
+
+test("open.before gives an agent the tool does not reach the block instruction", async (t) => {
+  await home(t);
+  const { open, error } = setup(t);
+  const without = [
+    { tools: false, disabledTools: [] },
+    { tools: true, disabledTools: ["create_agent", "progress"] },
+    // paseo's schema has both fields and the object itself as optional.
+    { tools: false },
+    undefined,
+  ];
+  for (const capabilities of without) {
+    const result = (await open({ capabilities })) as { appendSystemPrompt: string[] };
+    assert.deepEqual(result.appendSystemPrompt, [BLOCK_INSTRUCTION]);
+  }
+  for (const capabilities of [{ tools: true, disabledTools: ["create_agent"] }, { tools: true }]) {
+    const result = (await open({ capabilities })) as { appendSystemPrompt: string[] };
+    assert.deepEqual(result.appendSystemPrompt, [TOOL_INSTRUCTION]);
+  }
+  assert.equal(error.mock.callCount(), 0);
 });
 
 const APPROVAL = { kind: "mcp", server: "paseo", tool: "progress" };
@@ -724,30 +746,42 @@ test("a legacy agent's full list still replaces", async (t) => {
 // Agents forget to close an item they moved past; a block that may leave out lines hid that as "unchanged". A call may
 // leave out finished items only, and its answer names the others.
 test("every block is the whole list, a call may leave out finished items", () => {
-  assert.match(INSTRUCTION, /Every block holds the whole list: every item with its state now, done and dropped/);
-  assert.match(INSTRUCTION, /A call may leave out items you already sent as done or dropped; every other item is in it/);
-  assert.doesNotMatch(INSTRUCTION, /you leave out|only the changed/);
+  assert.match(BLOCK_INSTRUCTION, /Every block holds the whole list: every item with its state now, done and dropped ones/);
+  assert.match(TOOL_INSTRUCTION, /A call may leave out items you already sent as done or dropped; every other item is in it/);
+  assert.doesNotMatch(BLOCK_INSTRUCTION, /leave out items/);
+  assert.doesNotMatch(TOOL_INSTRUCTION, /holds the whole list/);
 });
 
-test("the instruction names paseo's agent-message marker and holds no German", () => {
-  assert.match(INSTRUCTION, /<paseo-message kind="agent-message" \.\.\.\/>/);
-  assert.doesNotMatch(INSTRUCTION, /paseo-system|wartet/);
+// The tool sees a restart by the finished items' numbers, so a call from memory must not leave them out.
+test("an agent that lost its list sends the whole one again", () => {
+  assert.match(TOOL_INSTRUCTION, /can no longer see your earlier list[^.]*whole list again, done and dropped items included/);
+  assert.match(TOOL_INSTRUCTION, /If the tool answers with the list it has stored, continue that one/);
+  assert.match(BLOCK_INSTRUCTION, /can no longer see your earlier list[^.]*whole list again and keep every number/);
 });
 
-test("the instruction keeps the list for autonomous tasks from other agents", () => {
-  assert.match(INSTRUCTION, /task came from another agent[^\n]*not a check-in/);
+test("both instructions name paseo's agent-message marker and hold no German", () => {
+  for (const text of [TOOL_INSTRUCTION, BLOCK_INSTRUCTION]) {
+    assert.match(text, /<paseo-message kind="agent-message" \.\.\.\/>/);
+    assert.doesNotMatch(text, /paseo-system|wartet/);
+  }
+});
+
+test("both instructions keep the list for autonomous tasks from other agents", () => {
+  for (const text of [TOOL_INSTRUCTION, BLOCK_INSTRUCTION]) {
+    assert.match(text, /task came from another agent[^\n]*not a check-in/);
+  }
 });
 
 // Agents write text almost only at a turn's end, so a block came too late (242 of 255 blocks); tool calls happen
-// all through a turn.
-test("the instruction puts the progress tool first and the block second", () => {
-  assert.match(INSTRUCTION, /`progress` tool/);
-  assert.match(INSTRUCTION, /mcp__paseo__progress/);
-  assert.match(INSTRUCTION, /tool search/i);
+// all through a turn. Agents that knew both wrote blocks next to a working tool.
+test("an agent with the tool reads nothing about the block, one without it nothing about the tool", () => {
+  assert.match(TOOL_INSTRUCTION, /`progress` tool/);
+  assert.match(TOOL_INSTRUCTION, /mcp__paseo__progress/);
+  assert.match(TOOL_INSTRUCTION, /tool search/i);
   // Some hosts prefix the name, so the name in the deferred list is not the one to call.
-  assert.match(INSTRUCTION, /call it by the name the loaded tool shows/);
-  assert.match(INSTRUCTION, /whenever an item changes state, also in the middle of a turn/);
-  assert.match(INSTRUCTION, /While nothing changes, do not call it/);
-  assert.match(INSTRUCTION, /Only if the `progress` tool is not available/);
-  assert.ok(INSTRUCTION.indexOf("mcp__paseo__progress") < INSTRUCTION.indexOf("<!-- progress"));
+  assert.match(TOOL_INSTRUCTION, /call it by the name the loaded tool shows/);
+  assert.match(TOOL_INSTRUCTION, /whenever an item changes state, also in the middle of a turn/);
+  assert.match(TOOL_INSTRUCTION, /While nothing changes, do not call it/);
+  assert.doesNotMatch(TOOL_INSTRUCTION, /block\b|<!--|-->|@you/);
+  assert.doesNotMatch(BLOCK_INSTRUCTION, /`progress`|mcp__|tool search/);
 });

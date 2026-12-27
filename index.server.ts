@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { defineAgentTool, type PluginServerContext, type PluginSubscriptionContext } from "@getpaseo/plugin/server";
 import { ProgressBoard } from "./server/board.ts";
-import { INSTRUCTION } from "./server/instruction.ts";
+import { BLOCK_INSTRUCTION, TOOL_INSTRUCTION } from "./server/instruction.ts";
 import { TurnReader, turnText } from "./server/live.ts";
 import { restarts } from "./server/merge.ts";
 import { ProgressStore } from "./server/store.ts";
@@ -89,10 +89,14 @@ export default function contribute(server: PluginServerContext): () => void {
       const { request } = payload;
       // A history open only reads the timeline, also of an archived agent. Without a workspace no list is kept.
       if (request.background || request.purpose === "history" || !request.workspaceId) return;
+      // paseo keeps the tool from an agent that has no agent tools, or whose provider disables it by its bare name. Its
+      // own schema has these fields as optional; without them the block works everywhere.
+      const { capabilities } = request;
+      const reached = capabilities?.tools && !capabilities.disabledTools?.includes(TOOL_NAME);
       return {
         ...request,
         tools: [...request.tools, tool],
-        appendSystemPrompt: [...(request.appendSystemPrompt ?? []), INSTRUCTION],
+        appendSystemPrompt: [...(request.appendSystemPrompt ?? []), reached ? TOOL_INSTRUCTION : BLOCK_INSTRUCTION],
       };
     }),
   );
