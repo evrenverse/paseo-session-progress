@@ -243,6 +243,56 @@ test("the next turn takes text blocks again", async (t) => {
   assert.deepEqual(events.at(-1)!.list!.items.map((item) => item.state), ["done", "done"]);
 });
 
+// After a compaction agents number a new list from 1; recording it at once would throw the stored one away.
+test("a progress call that restarts the list gets the stored one back once; sent again, it replaces it", async (t) => {
+  await home(t);
+  const { hook, subscribe, call } = setup(t);
+  const { events } = await subscribe();
+  const list = (states: string[], ...titles: string[]) => ({
+    goal: "Ziel",
+    items: titles.map((title, i) => ({ n: i + 1, title, state: states[i] ?? "open" })),
+  });
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  const first = list(["done", "running"], "a", "b", "c");
+  await call({ ...first, items: [{ ...first.items[0], detail: "ok" }, first.items[1], { ...first.items[2], you: true }] });
+  const refused = await call(list([], "x", "y", "z"));
+  assert.equal(refused.isError, true);
+  assert.match(refused.text!, /^Not recorded/);
+  assert.ok(refused.text!.endsWith("\nZiel\n1. [done] a | ok\n2. [running] b\n3. [open, you=true] c"), refused.text);
+  assert.equal(events.length, 1);
+  // The same list with a newer state still counts as the same call.
+  assert.deepEqual(await call(list(["done"], "x", "y", "z")), { text: "Recorded." });
+  assert.deepEqual(events.at(-1)!.list!.items.map((item) => [item.title, item.state]), [["x", "done"], ["y", "open"], ["z", "open"]]);
+  // Every restart is answered with the stored list first, also when an earlier one was repeated.
+  assert.equal((await call(list([], "p", "q", "r"))).isError, true);
+});
+
+test("a call that continues the stored list after a refused restart is recorded, and the next restart is refused again", async (t) => {
+  await home(t);
+  const { hook, subscribe, call } = setup(t);
+  const { events } = await subscribe();
+  const list = (...titles: string[]) => ({ goal: "Ziel", items: titles.map((title, i) => ({ n: i + 1, title, state: "open" })) });
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  await call(list("a", "b", "c"));
+  assert.equal((await call(list("x", "y", "z"))).isError, true);
+  assert.deepEqual(await call(list("a", "b", "c", "x")), { text: "Recorded." });
+  assert.equal((await call(list("x", "y", "z"))).isError, true);
+  assert.deepEqual(events.at(-1)!.list!.items.map((item) => item.title), ["a", "b", "c", "x"]);
+});
+
+test("a text block that restarts the list still replaces it at once", async (t) => {
+  await home(t);
+  const { hook, subscribe, call, refetch } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  await call({ goal: "Ziel", items: ["a", "b", "c"].map((title, i) => ({ n: i + 1, title, state: "open" })) });
+  await hook("agent.turn.after", completed);
+  refetch.mock.mockImplementation(async () => turn("<!-- progress: Neu\n1. [x] x\n2. [ ] y\n3. [ ] z\n-->", "t2"));
+  await hook("agent.turn.before", { agent, turnId: "t2" });
+  await hook("agent.turn.after", { ...completed, turnId: "t2" });
+  assert.deepEqual(events.at(-1)!.list!.items.map((item) => item.title), ["x", "y", "z"]);
+});
+
 test("a progress call waits for the restore its turn started", async (t) => {
   const dir = await home(t);
   const data = path.join(dir, "plugin-data", "session-progress");

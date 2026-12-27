@@ -39,7 +39,7 @@ When that commit reaches `main`, CI tags it `v<version>` and creates the GitHub 
 | `shared/parse.ts` | the progress block parser |
 | `shared/summary.ts` | counts, pill look and title, delta since last seen, counts row, clock, done order |
 | `server/instruction.ts` | the instruction appended to every agent |
-| `server/tool.ts` | the progress tool's input, description and conversion to a block |
+| `server/tool.ts` | the progress tool's input, description, conversion to a block and answers |
 | `server/store.ts` | one JSON file per agent under `$PASEO_HOME/plugin-data/session-progress/`, `archived/` for archived agents, 90-day prune |
 | `server/merge.ts` | merging a numbered block into the stored list by number; a restarted list replaces it |
 | `server/board.ts` | lists in memory, change events, persistence calls |

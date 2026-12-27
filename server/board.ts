@@ -56,6 +56,10 @@ export class ProgressBoard {
     return this.entries.has(agentId);
   }
 
+  get(agentId: string): ProgressList | undefined {
+    return this.entries.get(agentId)?.list;
+  }
+
   // A list back from the archive is on disk already, so it is only published.
   restore(agentId: string, entry: Entry): void {
     if (this.entries.has(agentId)) return;

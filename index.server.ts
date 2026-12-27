@@ -4,10 +4,11 @@ import { defineAgentTool, type PluginServerContext, type PluginSubscriptionConte
 import { ProgressBoard } from "./server/board.ts";
 import { INSTRUCTION } from "./server/instruction.ts";
 import { TurnReader, turnText } from "./server/live.ts";
+import { restarts } from "./server/merge.ts";
 import { ProgressStore } from "./server/store.ts";
-import { TOOL_APPROVAL, TOOL_DESCRIPTION, TOOL_NAME, TOOL_TITLE, toBlock, toolInput } from "./server/tool.ts";
+import { TOOL_APPROVAL, TOOL_DESCRIPTION, TOOL_NAME, TOOL_TITLE, refusal, toBlock, toolInput } from "./server/tool.ts";
 import { boardSub, seenRpc, type BoardEvent } from "./shared/contracts.ts";
-import { parseBlocks } from "./shared/parse.ts";
+import { parseBlocks, type Block } from "./shared/parse.ts";
 
 // A hook never throws, so an agent always opens and runs as without the plugin.
 async function guard<T>(hook: string, body: () => T | Promise<T>): Promise<T | undefined> {
@@ -40,6 +41,8 @@ export default function contribute(server: PluginServerContext): () => void {
   const toolTurns = new Map<string, number | undefined>();
   const usedTool = (agentId: string, generation: number | undefined) =>
     toolTurns.has(agentId) && toolTurns.get(agentId) === generation;
+  // Per agent, the restarted list its last call was refused with; the same list again replaces the stored one.
+  const refused = new Map<string, Block>();
 
   const tool = defineAgentTool({
     name: TOOL_NAME,
@@ -57,8 +60,16 @@ export default function contribute(server: PluginServerContext): () => void {
         const text = "Not recorded: the agent was archived or a new turn began; call again with the list now.";
         return { text, isError: true };
       }
+      const block = toBlock(input);
+      const stored = board.get(agent.id);
+      const before = refused.get(agent.id);
+      if (stored && restarts(stored, block) && (!before || restarts(before, block))) {
+        refused.set(agent.id, block);
+        return { text: refusal(stored), isError: true };
+      }
+      refused.delete(agent.id);
       toolTurns.set(agent.id, generation);
-      const list = board.apply(agent.id, workspaceId, [toBlock(input)], new Date());
+      const list = board.apply(agent.id, workspaceId, [block], new Date());
       console.log(`tool ${agent.id} items=${list?.items.length ?? 0}`);
       return { text: "Recorded." };
     },

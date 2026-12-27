@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ProgressList } from "../shared/contracts.ts";
 import type { Block } from "../shared/parse.ts";
 
 export const TOOL_NAME = "progress";
@@ -48,4 +49,19 @@ export function toBlock(input: ToolInput): Block {
     ...(detail ? { detail } : {}),
   }));
   return { goal: input.goal, numbered: true, items };
+}
+
+// Answers a call that would replace the stored list: after a compaction the agent cannot see it any more.
+export function refusal({ goal, items }: ProgressList): string {
+  const lines = items.map(
+    ({ n, state, you, title, detail }) =>
+      `${n}. [${state}${you ? ", you=true" : ""}] ${title}${detail ? ` | ${detail}` : ""}`,
+  );
+  return [
+    "Not recorded: this session already has the list below. Continue it: call again with its items under these " +
+      "numbers and their state now, and give new items the next free numbers. Only if you want a new list instead, " +
+      "repeat this call unchanged.",
+    goal,
+    ...lines,
+  ].join("\n");
 }

@@ -52,8 +52,9 @@ paseo plugin remove session-progress
 
 - Press the pill above an agent's composer, or `Mod+Shift+O`, to open the overview.
 - On compact layouts the overview opens as a bottom sheet.
-- Agents number their items and send the whole list each time. When an agent writes its list anew from item 1,
-  as agents do after their context was compacted, the new list replaces the old one.
+- Agents number their items and send the whole list each time. When an agent starts its list anew from item 1, as
+  agents do after their context was compacted, the tool records nothing and answers with the stored list, so the
+  agent can continue it. If the agent sends the new list again, or writes it as a block, it replaces the old one.
 
 ## What it does on your machine
 
