@@ -23,7 +23,8 @@ at the repository root (`paseo-plugin.json`, `index.server.ts`, `index.client.ts
 
 ## Checks
 
-`npm test` and `npm run typecheck`. CI (`.github/workflows/ci.yml`) runs both on every push and pull request.
+`npm test` and `npm run typecheck`. CI (`.github/workflows/ci.yml`) runs both on every push to `main` and on every
+pull request.
 
 ## Releases
 
