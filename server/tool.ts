@@ -10,11 +10,11 @@ export const TOOL_APPROVAL = { kind: "mcp", server: "paseo", tool: TOOL_NAME } a
 
 export const TOOL_DESCRIPTION =
   "Records the progress list the user sees for this session. Use it only when your own instructions ask you to " +
-  "keep a progress list, and never as a helper or subagent working for another agent. Pass the goal and every item " +
-  "with its number, title and state. Items you already sent as done or dropped may be left out; they stay on the " +
-  "list. A number stays with its item for the whole session. States: done, running (you work on it now), waiting " +
-  "(blocked until the user answers), open, dropped (say why in the detail). Set you=true on an open item the user " +
-  "will have to do.";
+  "keep a progress list. Never call it as a subagent started inside another agent's session: your call would change " +
+  "that agent's list. Pass the goal and every item with its number, title and state. Items you already sent as done " +
+  "or dropped may be left out; they stay on the list. A number stays with its item for the whole session. States: " +
+  "done, running (you work on it now), waiting (blocked until the user answers), open, dropped (say why in the " +
+  "detail). Set you=true on an open item the user will have to do.";
 
 const item = z.object({
   n: z.number().int().min(1).max(999),

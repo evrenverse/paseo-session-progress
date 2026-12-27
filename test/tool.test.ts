@@ -55,7 +55,9 @@ test("toolInput rejects what the agent must fix", () => {
 
 test("the description limits who calls the tool", () => {
   assert.match(TOOL_DESCRIPTION, /only when your own instructions ask/i);
-  assert.match(TOOL_DESCRIPTION, /never .*(helper|subagent)/i);
+  // An agent another agent started has its own session and list; only a subagent inside a session shares it.
+  assert.match(TOOL_DESCRIPTION, /Never call it as a subagent started inside another agent's session: your call would/);
+  assert.doesNotMatch(TOOL_DESCRIPTION, /helper|working for another agent/);
 });
 
 test("the description says which items a call may leave out", () => {
