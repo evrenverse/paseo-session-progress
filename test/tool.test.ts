@@ -17,6 +17,7 @@ test("toBlock keeps numbers, states and details, and `you` only on open items", 
   assert.deepEqual(toBlock(toolInput.parse(input)), {
     goal: "Ziel",
     numbered: true,
+    partial: true,
     items: [
       { n: 1, title: "a", state: "done", you: false },
       { n: 2, title: "b", state: "open", you: true },
@@ -55,5 +56,8 @@ test("toolInput rejects what the agent must fix", () => {
 test("the description limits who calls the tool", () => {
   assert.match(TOOL_DESCRIPTION, /only when your own instructions ask/i);
   assert.match(TOOL_DESCRIPTION, /never .*(helper|subagent)/i);
-  assert.match(TOOL_DESCRIPTION, /whole list/i);
+});
+
+test("the description says which items a call may leave out", () => {
+  assert.match(TOOL_DESCRIPTION, /every item with its number.* sent as done or dropped may be left out/);
 });

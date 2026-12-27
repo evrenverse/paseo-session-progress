@@ -49,6 +49,26 @@ test("a restart needs item 1 and three titled lines the list has", () => {
   for (const block of [without1, two, titleless]) assert.equal(replaces(FIVE, block), false);
 });
 
+// 1 open, 2 to 7 done, 8 dropped, 9 and 10 open.
+const LONG = core(
+  Array.from({ length: 10 }, (_, i) => it(i + 1, `item ${i + 1}`, i === 7 ? "dropped" : i > 0 && i < 7 ? "done" : "open")),
+);
+
+test("a call without the finished items is no restart, however many open items it retitles", () => {
+  const block = numbered([it(1, "new 1"), it(9, "new 9"), it(10, "new 10", "running")]);
+  assert.equal(replaces(LONG, { ...block, partial: true }), false);
+  assert.deepEqual(applyBlock(LONG, { ...block, partial: true }).items.length, 10);
+  // A block is the whole list, so there the same lines still start a new one.
+  assert.equal(replaces(LONG, block), true);
+});
+
+test("a call that retitles a finished item, or leaves none out, can restart the list", () => {
+  const restart = { ...numbered([it(1, "x", "done"), it(2, "y", "running"), it(3, "z")]), partial: true as const };
+  assert.equal(replaces(LONG, restart), true);
+  assert.equal(replaces(core([it(1, "a"), it(2, "b"), it(3, "c")]), restart), true);
+  assert.equal(replaces(core([it(1, "a", "done"), it(2, "b"), it(3, "c")]), restart), true);
+});
+
 test("a whole list with mostly the same titles merges", () => {
   const block = numbered([it(1, " schema", "done"), it(2, "BACKFILL", "done"), it(3, "Switch the reads")]);
   assert.equal(replaces(FIVE, block), false);

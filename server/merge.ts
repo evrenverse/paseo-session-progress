@@ -7,6 +7,8 @@ const MAX_ITEMS = 100;
 
 const numbered = (list: Core): boolean => list.items.every((item) => item.n !== undefined);
 
+export const finished = ({ state }: ProgressItem): boolean => state === "done" || state === "dropped";
+
 // A numbered block that starts again at 1 with mostly other titles is a new list: agents write one after a context
 // compaction took their old list (on real sessions this rule fired 18 times, each right after a compaction).
 export function restarts(list: Core | null, block: Block): boolean {
@@ -14,7 +16,15 @@ export function restarts(list: Core | null, block: Block): boolean {
   const titles = new Map(list.items.map((item) => [item.n, normTitle(item.title)]));
   const shared = block.items.filter((item) => item.title && titles.has(item.n));
   if (!block.items.some((item) => item.n === 1) || shared.length < 3) return false;
-  return shared.filter((item) => titles.get(item.n) !== normTitle(item.title)).length > shared.length / 2;
+  const retitled = shared.filter((item) => titles.get(item.n) !== normTitle(item.title)).map((item) => item.n);
+  if (block.partial) {
+    // Without the finished items, a few retitled open ones are soon most of the call. So a call that leaves finished
+    // items out and retitles none goes on with the list.
+    const sent = new Set(block.items.map((item) => item.n));
+    const closed = list.items.filter(finished).map((item) => item.n);
+    if (closed.some((n) => !sent.has(n)) && !closed.some((n) => retitled.includes(n))) return false;
+  }
+  return retitled.length > shared.length / 2;
 }
 
 // A legacy block replaces a legacy list and is ignored on a numbered one. A numbered block sets its lines by number;

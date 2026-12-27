@@ -1,6 +1,7 @@
 import { z } from "zod";
-import type { ProgressList } from "../shared/contracts.ts";
+import type { ProgressItem, ProgressList } from "../shared/contracts.ts";
 import type { Block } from "../shared/parse.ts";
+import { finished } from "./merge.ts";
 
 export const TOOL_NAME = "progress";
 export const TOOL_TITLE = "Fortschritt";
@@ -9,10 +10,11 @@ export const TOOL_APPROVAL = { kind: "mcp", server: "paseo", tool: TOOL_NAME } a
 
 export const TOOL_DESCRIPTION =
   "Records the progress list the user sees for this session. Use it only when your own instructions ask you to " +
-  "keep a progress list, and never as a helper or subagent working for another agent. Pass the whole list every " +
-  "time: the goal and every item with its number, title and state. A number stays with its item for the whole " +
-  "session. States: done, running (you work on it now), waiting (blocked until the user answers), open, dropped " +
-  "(say why in the detail). Set you=true on an open item the user will have to do.";
+  "keep a progress list, and never as a helper or subagent working for another agent. Pass the goal and every item " +
+  "with its number, title and state. Items you already sent as done or dropped may be left out; they stay on the " +
+  "list. A number stays with its item for the whole session. States: done, running (you work on it now), waiting " +
+  "(blocked until the user answers), open, dropped (say why in the detail). Set you=true on an open item the user " +
+  "will have to do.";
 
 const item = z.object({
   n: z.number().int().min(1).max(999),
@@ -48,7 +50,19 @@ export function toBlock(input: ToolInput): Block {
     you: you === true && state === "open",
     ...(detail ? { detail } : {}),
   }));
-  return { goal: input.goal, numbered: true, items };
+  return { goal: input.goal, numbered: true, partial: true, items };
+}
+
+// An unfinished item left out of a call keeps its old state, so the answer names it; otherwise one the agent moved
+// past would stay running or open.
+export function answer(input: ToolInput, stored: readonly ProgressItem[]): string {
+  const sent = new Set<number | undefined>(input.items.map(({ n }) => n));
+  const left = stored.filter((item) => !sent.has(item.n) && !finished(item)).map(({ n, state }) => `${n} (${state})`);
+  if (!left.length) return "Recorded.";
+  return (
+    `Recorded. This call left out unfinished items: ${left.join(", ")}. ` +
+    "Call again with every unfinished item and its state now."
+  );
 }
 
 // Answers a call that would replace the stored list: after a compaction the agent cannot see it any more.
@@ -58,9 +72,9 @@ export function refusal({ goal, items }: ProgressList): string {
       `${n}. [${state}${you ? ", you=true" : ""}] ${title}${detail ? ` | ${detail}` : ""}`,
   );
   return [
-    "Not recorded: this session already has the list below. Continue it: call again with its items under these " +
-      "numbers and their state now, and give new items the next free numbers. Only if you want a new list instead, " +
-      "repeat this call unchanged.",
+    "Not recorded: this session already has the list below. Continue it: call again with every unfinished item under " +
+      "its number here and with its state now, and give new items the next free numbers. Only if you want a new list " +
+      "instead, repeat this call unchanged.",
     goal,
     ...lines,
   ].join("\n");

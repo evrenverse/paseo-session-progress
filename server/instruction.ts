@@ -7,7 +7,7 @@ export const INSTRUCTION = [
     "call it by the name the loaded tool shows). " +
     "This holds also when your task came from another agent and you work on it autonomously: the list is not a " +
     "check-in or a status message, and a rule that leaves out other lines for agent messages does not cover it.",
-  "Call it with the whole list as soon as you know the steps, and again right away whenever an item changes state, " +
+  "Call it with every item as soon as you know the steps, and again right away whenever an item changes state, " +
     "also in the middle of a turn: when you start a longer piece of work, mark it running before you begin. " +
     "While nothing changes, do not call it.",
   `Only if the \`${TOOL_NAME}\` tool is not available to you, write the list as a hidden block in your message text ` +
@@ -25,8 +25,9 @@ export const INSTRUCTION = [
     "message.",
   "Every item keeps its number for the whole session, and a new item gets the next free number. Never renumber, " +
     "reuse a number, merge or delete items: mark a dropped item dropped and say why in its detail. The title names " +
-    "the piece of work and stays the same; the current state goes into the detail. Every call and every block holds " +
-    "the whole list: every item with its state now, done and dropped ones included. If this session already did " +
+    "the piece of work and stays the same; the current state goes into the detail. Every block holds the whole " +
+    "list: every item with its state now, done and dropped ones included. A call may leave out items you already " +
+    "sent as done or dropped; every other item is in it with its state now. If this session already did " +
     "work before your first list (for example because you get this instruction mid-session), start the list with " +
     "what is already done, as a few done items. Keep items coarse: group small steps into one item when you add it. " +
     "Each title at most about 50 characters and each detail at most about 60, in the user's language; no line may " +

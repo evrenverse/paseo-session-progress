@@ -280,6 +280,43 @@ test("a call that continues the stored list after a refused restart is recorded,
   assert.deepEqual(events.at(-1)!.list!.items.map((item) => item.title), ["a", "b", "c", "x"]);
 });
 
+const send = (...items: [number, string, string?][]) => ({
+  goal: "Ziel",
+  items: items.map(([n, state, title]) => ({ n, title: title ?? `item ${n}`, state })),
+});
+
+test("a call may leave out finished items, and its answer names the unfinished ones it leaves out", async (t) => {
+  await home(t);
+  const { hook, subscribe, call } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  await call(send([1, "done"], [2, "dropped"], [3, "running"], [4, "waiting"], [5, "open"]));
+  assert.deepEqual(await call(send([3, "done"], [4, "running"], [5, "open"])), { text: "Recorded." });
+  assert.deepEqual(await call(send([4, "done"], [5, "running"], [6, "open"])), { text: "Recorded." });
+  const left = await call(send([7, "open"]));
+  assert.equal(left.isError, undefined);
+  assert.match(left.text!, /^Recorded\. .*unfinished items: 5 \(running\), 6 \(open\)\./);
+  assert.deepEqual(
+    events.at(-1)!.list!.items.map((item) => [item.n, item.state]),
+    [[1, "done"], [2, "dropped"], [3, "done"], [4, "done"], [5, "running"], [6, "open"], [7, "open"]],
+  );
+});
+
+test("a refused restart may be answered with the unfinished items only", async (t) => {
+  await home(t);
+  const { hook, subscribe, call } = setup(t);
+  const { events } = await subscribe();
+  await hook("agent.turn.before", { agent, turnId: "t1" });
+  await call(send([1, "running"], [2, "done"], [3, "done"], [4, "open"], [5, "open"]));
+  assert.equal((await call(send([1, "done", "x"], [2, "running", "y"], [3, "open", "z"]))).isError, true);
+  // Also with other words for the open items: the finished ones are left out, not thrown away.
+  assert.deepEqual(await call(send([1, "running", "one"], [4, "open", "four"], [5, "open", "five"])), { text: "Recorded." });
+  assert.deepEqual(
+    events.at(-1)!.list!.items.map((item) => [item.n, item.title, item.state]),
+    [[1, "one", "running"], [2, "item 2", "done"], [3, "item 3", "done"], [4, "four", "open"], [5, "five", "open"]],
+  );
+});
+
 test("a text block that restarts the list still replaces it at once", async (t) => {
   await home(t);
   const { hook, subscribe, call, refetch } = setup(t);
@@ -684,9 +721,11 @@ test("a legacy agent's full list still replaces", async (t) => {
   assert.deepEqual(events.map(shape), [listed(), listed([{ title: "c", state: "done", you: false }])]);
 });
 
-// Agents forget to close an item they moved past; a block that may leave out lines hid that as "unchanged".
-test("every call and every block is the whole list", () => {
-  assert.match(INSTRUCTION, /Every call and every block holds the whole list: every item with its state now, done and dropped/);
+// Agents forget to close an item they moved past; a block that may leave out lines hid that as "unchanged". A call may
+// leave out finished items only, and its answer names the others.
+test("every block is the whole list, a call may leave out finished items", () => {
+  assert.match(INSTRUCTION, /Every block holds the whole list: every item with its state now, done and dropped/);
+  assert.match(INSTRUCTION, /A call may leave out items you already sent as done or dropped; every other item is in it/);
   assert.doesNotMatch(INSTRUCTION, /you leave out|only the changed/);
 });
 

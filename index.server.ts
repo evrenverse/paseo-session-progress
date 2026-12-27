@@ -6,7 +6,16 @@ import { INSTRUCTION } from "./server/instruction.ts";
 import { TurnReader, turnText } from "./server/live.ts";
 import { restarts } from "./server/merge.ts";
 import { ProgressStore } from "./server/store.ts";
-import { TOOL_APPROVAL, TOOL_DESCRIPTION, TOOL_NAME, TOOL_TITLE, refusal, toBlock, toolInput } from "./server/tool.ts";
+import {
+  TOOL_APPROVAL,
+  TOOL_DESCRIPTION,
+  TOOL_NAME,
+  TOOL_TITLE,
+  answer,
+  refusal,
+  toBlock,
+  toolInput,
+} from "./server/tool.ts";
 import { boardSub, seenRpc, type BoardEvent } from "./shared/contracts.ts";
 import { parseBlocks, type Block } from "./shared/parse.ts";
 
@@ -71,7 +80,7 @@ export default function contribute(server: PluginServerContext): () => void {
       toolTurns.set(agent.id, generation);
       const list = board.apply(agent.id, workspaceId, [block], new Date());
       console.log(`tool ${agent.id} items=${list?.items.length ?? 0}`);
-      return { text: "Recorded." };
+      return { text: answer(input, list?.items ?? []) };
     },
   });
 

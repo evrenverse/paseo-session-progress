@@ -1,7 +1,8 @@
 import type { ProgressItem, ProgressState } from "./contracts.ts";
 
-// In a numbered block every item has `n`, and an empty title keeps the stored one.
-export type Block = { goal: string; numbered: boolean; items: ProgressItem[] };
+// In a numbered block every item has `n`, and an empty title keeps the stored one. A partial block is a tool call, which
+// may leave out finished items.
+export type Block = { goal: string; numbered: boolean; partial?: true; items: ProgressItem[] };
 
 const MAX_LEGACY_ITEMS = 30;
 const MAX_TITLE = 120;
