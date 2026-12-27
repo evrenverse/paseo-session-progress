@@ -4,7 +4,7 @@ import type { Block } from "../shared/parse.ts";
 import { finished } from "./merge.ts";
 
 export const TOOL_NAME = "progress";
-export const TOOL_TITLE = "Fortschritt";
+export const TOOL_TITLE = "Progress";
 // paseo serves plugin tools from its MCP server `paseo`; a new agent gets this entry so calls are not prompted.
 export const TOOL_APPROVAL = { kind: "mcp", server: "paseo", tool: TOOL_NAME } as const;
 

@@ -3,6 +3,7 @@ import { ComposerPill, Icon, Modal } from "@getpaseo/plugin/client/ui";
 import { useState, type ComponentType } from "react";
 import { counts, look, pillTitle } from "../shared/summary.ts";
 import { tinted } from "./icons.tsx";
+import { t } from "./language.ts";
 import { createOverview } from "./overview.tsx";
 import { useBoard, type ClientBoard } from "./store.ts";
 
@@ -32,9 +33,9 @@ export function createPill(board: ClientBoard): ComponentType<PluginComposerPill
     // the window (a bottom sheet on compact layouts).
     return (
       <>
-        <ComposerPill icon={pillIcon} label={`${c.done}/${c.total}`} title={pillTitle(c)} onPress={open} />
+        <ComposerPill icon={pillIcon} label={`${c.done}/${c.total}`} title={pillTitle(t, c)} onPress={open} />
         <Modal
-          title={list?.goal || "Fortschritt"}
+          title={list?.goal || t.title}
           icon={<Icon name="ListChecks" size={16} color={theme.colors.foregroundMuted} />}
           open={shown}
           onOpenChange={setShown}

@@ -168,7 +168,7 @@ test("open.before adds the progress tool next to the instruction and changes not
   for (const [given, appended] of [[["x"], ["x", TOOL_INSTRUCTION]], [undefined, [TOOL_INSTRUCTION]]] as const) {
     const result = (await open(given && { appendSystemPrompt: given })) as { tools: { name: string; title: string }[] };
     const { tools, ...rest } = result;
-    assert.deepEqual(tools.map((tool) => [tool.name, tool.title]), [["progress", "Fortschritt"]]);
+    assert.deepEqual(tools.map((tool) => [tool.name, tool.title]), [["progress", "Progress"]]);
     const { tools: _, ...expected } = openRequest({ appendSystemPrompt: appended });
     assert.deepEqual(rest, expected);
   }

@@ -6,19 +6,12 @@ import { seenRpc, type ProgressItem, type ProgressState, type Seen } from "../sh
 import { itemKey } from "../shared/parse.ts";
 import { COMPACT_LIMIT, countParts, counts, delta, deltaLine, doneLabel, recentFirst, visibleDone } from "../shared/summary.ts";
 import { Spinner } from "./icons.tsx";
+import { t } from "./language.ts";
 import { useBoard, type ClientBoard } from "./store.ts";
 import { faint } from "./tint.ts";
 
 type Colors = PluginComposerPillItemProps["theme"]["colors"];
 type OverviewProps = Pick<PluginComposerPillItemProps, "agentId" | "theme" | "layout">;
-
-const WORDS: Record<ProgressState, string> = {
-  done: "erledigt",
-  running: "läuft",
-  waiting: "wartet auf dich",
-  open: "offen",
-  dropped: "gestrichen",
-};
 
 function StateIcon({ item, colors }: { item: ProgressItem; colors: Colors }) {
   const size = 16;
@@ -41,7 +34,7 @@ type RowProps = { item: ProgressItem; colors: Colors; isNew: boolean; fresh: boo
 
 function Row({ item, colors, isNew, fresh, when }: RowProps) {
   const dropped = item.state === "dropped";
-  const label = `${WORDS[item.state]}${when ? ` ${when}` : ""}: ${item.title}${item.detail ? `, ${item.detail}` : ""}`;
+  const label = `${t.states[item.state]}${when ? ` ${when}` : ""}: ${item.title}${item.detail ? `, ${item.detail}` : ""}`;
   return (
     <View
       accessible
@@ -70,8 +63,8 @@ function Row({ item, colors, isNew, fresh, when }: RowProps) {
           >
             {item.title}
           </Text>
-          {isNew ? <Tag text="neu" color={colors.statusSuccess} /> : null}
-          {item.you ? <Tag text="du" color={colors.statusWarning} /> : null}
+          {isNew ? <Tag text={t.isNew} color={colors.statusSuccess} /> : null}
+          {item.you ? <Tag text={t.you} color={colors.statusWarning} /> : null}
         </View>
         {item.detail ? <Text style={{ fontSize: 12, color: colors.foregroundMuted, marginTop: 1 }}>{item.detail}</Text> : null}
       </View>
@@ -136,7 +129,7 @@ export function createOverview(board: ClientBoard): ComponentType<OverviewProps>
 
     const { colors } = theme;
     if (!list) {
-      return <Text style={{ padding: 16, color: colors.foregroundMuted }}>Keine Fortschrittsliste</Text>;
+      return <Text style={{ padding: 16, color: colors.foregroundMuted }}>{t.none}</Text>;
     }
     const c = counts(list.items);
     const d = delta(list.items, seenBefore.current ?? null);
@@ -153,7 +146,7 @@ export function createOverview(board: ClientBoard): ComponentType<OverviewProps>
           colors={colors}
           isNew={added.has(key)}
           fresh={item.state === "done" && doneSince.has(key)}
-          when={item.state === "done" && item.doneAt ? doneLabel(item.doneAt, now) : undefined}
+          when={item.state === "done" && item.doneAt ? doneLabel(t, item.doneAt, now) : undefined}
         />
       );
     };
@@ -188,7 +181,7 @@ export function createOverview(board: ClientBoard): ComponentType<OverviewProps>
             {c.open > 0 ? <View style={{ flex: c.open }} /> : null}
           </View>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-            {countParts(c).map(({ state, text }) => (
+            {countParts(t, c).map(({ state, text }) => (
               <View key={state} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
                 <Icon name={COUNT_ICONS[state][0]} size={12} color={colors[COUNT_ICONS[state][1]]} />
                 <Text style={{ fontSize: 12, color: colors.foregroundMuted }}>{text}</Text>
@@ -211,14 +204,14 @@ export function createOverview(board: ClientBoard): ComponentType<OverviewProps>
               }}
             >
               <Icon name="History" size={13} color={colors.statusSuccess} />
-              <Text style={{ flex: 1, fontSize: 12, color: colors.foregroundMuted }}>{deltaLine(d, doneLabel(d.at, new Date()))}</Text>
+              <Text style={{ flex: 1, fontSize: 12, color: colors.foregroundMuted }}>{deltaLine(t, d, doneLabel(t, d.at, new Date()))}</Text>
             </View>
           ) : null}
         </View>
 
         <View style={{ paddingTop: 6, paddingBottom: 10, paddingHorizontal: 8 }}>
           {waiting.length ? (
-            <Section title="Wartet auf dich" count={waiting.length} colors={colors}>
+            <Section title={t.groups.waiting} count={waiting.length} colors={colors}>
               <View
                 style={{
                   margin: 4,
@@ -234,25 +227,25 @@ export function createOverview(board: ClientBoard): ComponentType<OverviewProps>
             </Section>
           ) : null}
           {running.length ? (
-            <Section title="Läuft gerade" count={running.length} colors={colors}>
+            <Section title={t.groups.running} count={running.length} colors={colors}>
               {running.map(row)}
             </Section>
           ) : null}
           {open.length ? (
-            <Section title="Offen" count={open.length} colors={colors}>
+            <Section title={t.groups.open} count={open.length} colors={colors}>
               {cut(open, allOpen).map(row)}
-              {restOpen > 0 ? <More text={`${restOpen} weitere offen`} open={false} onPress={() => setAllOpen(true)} colors={colors} /> : null}
+              {restOpen > 0 ? <More text={t.moreOpen(restOpen)} open={false} onPress={() => setAllOpen(true)} colors={colors} /> : null}
             </Section>
           ) : null}
           {done.length ? (
-            <Section title="Erledigt" count={done.length} colors={colors}>
+            <Section title={t.groups.done} count={done.length} colors={colors}>
               {shownDone.map(row)}
-              {restDone > 0 ? <More text={`${restDone} weitere erledigt`} open={false} onPress={() => setAllDone(true)} colors={colors} /> : null}
+              {restDone > 0 ? <More text={t.moreDone(restDone)} open={false} onPress={() => setAllDone(true)} colors={colors} /> : null}
             </Section>
           ) : null}
           {dropped.length ? (
             <View>
-              <More text={`Gestrichen (${dropped.length})`} open={showDropped} onPress={() => setShowDropped(!showDropped)} colors={colors} />
+              <More text={t.dropped(dropped.length)} open={showDropped} onPress={() => setShowDropped(!showDropped)} colors={colors} />
               {showDropped ? <View style={{ paddingLeft: 20 }}>{dropped.map(row)}</View> : null}
             </View>
           ) : null}
@@ -269,7 +262,7 @@ export function createOverview(board: ClientBoard): ComponentType<OverviewProps>
             borderTopColor: colors.border,
           }}
         >
-          <Text style={{ fontSize: 11.5, color: colors.foregroundMuted }}>Stand {doneLabel(list.updatedAt, new Date())}</Text>
+          <Text style={{ fontSize: 11.5, color: colors.foregroundMuted }}>{t.asOf(doneLabel(t, list.updatedAt, new Date()))}</Text>
           <Shortcut action="open" />
         </View>
       </View>

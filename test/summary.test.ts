@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ProgressItem, ProgressState } from "../shared/contracts.ts";
 import { clock, doneLabel, countParts, counts, delta, deltaLine, look, pillTitle, recentFirst, visibleDone, type Counts } from "../shared/summary.ts";
+import { pickLanguage, texts } from "../shared/text.ts";
+
+const { en, de } = texts;
 
 const ITEMS: ProgressItem[] = [
   { title: "Schema designed", detail: "3 drafts", state: "done", you: false },
@@ -27,9 +30,11 @@ test("look", () => {
 });
 
 test("pillTitle", () => {
-  assert.equal(pillTitle(tally({ done: 4, total: 13, waiting: 1, open: 8 })), "4 von 13 erledigt · 1 wartet auf dich");
-  assert.equal(pillTitle(tally({ done: 4, total: 13, open: 9 })), "4 von 13 erledigt");
-  assert.equal(pillTitle(tally({ done: 0, total: 2, waiting: 2 })), "0 von 2 erledigt · 2 warten auf dich");
+  assert.equal(pillTitle(en, tally({ done: 4, total: 13, waiting: 1, open: 8 })), "4 of 13 done · 1 waiting for you");
+  assert.equal(pillTitle(en, tally({ done: 0, total: 2, waiting: 2 })), "0 of 2 done · 2 waiting for you");
+  assert.equal(pillTitle(de, tally({ done: 4, total: 13, waiting: 1, open: 8 })), "4 von 13 erledigt · 1 wartet auf dich");
+  assert.equal(pillTitle(de, tally({ done: 4, total: 13, open: 9 })), "4 von 13 erledigt");
+  assert.equal(pillTitle(de, tally({ done: 0, total: 2, waiting: 2 })), "0 von 2 erledigt · 2 warten auf dich");
 });
 
 test("delta without seen is null", () => {
@@ -57,18 +62,25 @@ test("delta with no change is null", () => {
 
 test("deltaLine", () => {
   const d = { at: "T", done: ["x", "y"], added: ["z"], dropped: ["w"] };
-  assert.equal(deltaLine(d, "14:26"), "Seit du zuletzt geschaut hast (14:26): 2 erledigt, 1 neu, 1 gestrichen");
-  assert.equal(deltaLine({ ...d, done: [], dropped: [] }, "09:05"), "Seit du zuletzt geschaut hast (09:05): 1 neu");
+  assert.equal(deltaLine(en, d, "14:26"), "Since you last looked (14:26): 2 done, 1 new, 1 dropped");
+  assert.equal(deltaLine(de, d, "14:26"), "Seit du zuletzt geschaut hast (14:26): 2 erledigt, 1 neu, 1 gestrichen");
+  assert.equal(deltaLine(de, { ...d, done: [], dropped: [] }, "09:05"), "Seit du zuletzt geschaut hast (09:05): 1 neu");
 });
 
 test("countParts leaves out zeros and uses singular and plural", () => {
-  assert.deepEqual(countParts(tally({ done: 4, running: 2, waiting: 1, open: 6, total: 13 })), [
+  assert.deepEqual(countParts(en, tally({ done: 4, running: 2, waiting: 1, open: 6, total: 13 })), [
+    { state: "done", text: "4 done" },
+    { state: "running", text: "2 running" },
+    { state: "waiting", text: "1 waiting for you" },
+    { state: "open", text: "6 open" },
+  ]);
+  assert.deepEqual(countParts(de, tally({ done: 4, running: 2, waiting: 1, open: 6, total: 13 })), [
     { state: "done", text: "4 erledigt" },
     { state: "running", text: "2 laufen" },
     { state: "waiting", text: "1 wartet auf dich" },
     { state: "open", text: "6 offen" },
   ]);
-  assert.deepEqual(countParts(tally({ running: 1, waiting: 2, dropped: 3, total: 3 })), [
+  assert.deepEqual(countParts(de, tally({ running: 1, waiting: 2, dropped: 3, total: 3 })), [
     { state: "running", text: "1 läuft" },
     { state: "waiting", text: "2 warten auf dich" },
   ]);
@@ -105,7 +117,17 @@ test("visibleDone on compact layouts shows three, done since first", () => {
 
 test("doneLabel shows the clock on the same day, the date before it on another day or year", () => {
   const now = new Date(2026, 11, 10, 23, 0);
-  assert.equal(doneLabel(new Date(2026, 11, 10, 9, 5).toISOString(), now), "09:05");
-  assert.equal(doneLabel(new Date(2026, 11, 9, 20, 47).toISOString(), now), "09.12. 20:47");
-  assert.equal(doneLabel(new Date(2025, 11, 31, 8, 0).toISOString(), now), "31.12.2025 08:00");
+  const today = new Date(2026, 11, 10, 9, 5).toISOString();
+  const yesterday = new Date(2026, 11, 9, 20, 47).toISOString();
+  const lastYear = new Date(2025, 11, 31, 8, 0).toISOString();
+  assert.deepEqual([today, yesterday, lastYear].map((iso) => doneLabel(en, iso, now)), ["09:05", "Dec 9 20:47", "Dec 31, 2025 08:00"]);
+  assert.deepEqual([today, yesterday, lastYear].map((iso) => doneLabel(de, iso, now)), ["09:05", "09.12. 20:47", "31.12.2025 08:00"]);
+});
+
+test("a German device gets German, every other one English", () => {
+  assert.equal(pickLanguage("de-AT"), "de");
+  assert.equal(pickLanguage("DE"), "de");
+  assert.equal(pickLanguage("en-GB"), "en");
+  assert.equal(pickLanguage("fr"), "en");
+  assert.equal(pickLanguage(undefined), "en");
 });

@@ -18,7 +18,9 @@ at the repository root (`paseo-plugin.json`, `index.server.ts`, `index.client.ts
 4. **Work with and without paseo's agent tools.** The `progress` tool reaches an agent only while the daemon's agent
    tools are on (`daemon.tools.enabled`); otherwise the agent gets the instruction for the hidden block. The plugin
    never changes the daemon's config; it only pre-approves its own tool on new agents.
-5. Everything in this repository is in English. The UI strings are German, with no translations.
+5. **English only**: code, docs, commits. The UI speaks English, and German on a German device; every UI string lives in
+   `shared/text.ts`, in both languages. Only the tool's title in the chat (`server/tool.ts`) is always English: the
+   daemon does not know the device.
 6. **No private data** in tracked files or commits: no local paths, account details, session names or usage numbers.
 
 ## Checks
@@ -38,6 +40,7 @@ When that commit reaches `main`, CI tags it `v<version>` and creates the GitHub 
 | `paseo-plugin.json`, `package.json`, `tsconfig.json` | manifest and tooling |
 | `shared/contracts.ts` | zod schemas, types, the board subscription and the seen RPC |
 | `shared/parse.ts` | the progress block parser |
+| `shared/text.ts` | all UI strings, per language |
 | `shared/summary.ts` | counts, pill look and title, delta since last seen, counts row, clock, done order |
 | `server/instruction.ts` | the two instructions, for the tool and for the hidden block; every agent that has a workspace and is not a background agent gets one |
 | `server/tool.ts` | the progress tool's input, description, conversion to a block and answers |
@@ -46,6 +49,7 @@ When that commit reaches `main`, CI tags it `v<version>` and creates the GitHub 
 | `server/board.ts` | lists in memory, change events, persistence calls |
 | `server/live.ts` | block detection while a turn streams, turn text at turn end |
 | `index.server.ts` | hooks, the progress tool and its approval, subscription, RPC, live timeline subscriptions |
+| `client/language.ts` | the texts in this device's language |
 | `client/store.ts` | the client's external store of all lists |
 | `client/icons.tsx` | tinted icons and the spinner |
 | `client/tint.ts` | colour with alpha for tinted surfaces |
